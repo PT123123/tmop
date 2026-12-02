@@ -93,7 +93,7 @@ dir=$work/$name
 install -Dm755 "$binary" "$dir/tmop"
 install -Dm644 "$root/packaging/linux/tmop.desktop" "$dir/tmop.desktop"
 icons "$dir/icons"
-install -Dm644 "$root/README.md" "$root/LICENSE" "$root/assets/fonts/Michroma-OFL.txt" -t "$dir"
+install -Dm644 "$root/README.md" "$root/LICENSE" "$root/assets/fonts/Michroma-OFL.txt" "$root/assets/fonts/NotoSansSC-OFL.txt" -t "$dir"
 # --owner/--group and a fixed mtime keep the archive free of the build user and time.
 tar -C "$work" --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00Z' --sort=name \
     -cf - "$name" | gzip -n -9 > "$out/$name.tar.gz"
@@ -133,7 +133,7 @@ for pkg in libxkbcommon0 libxkbcommon-x11-0 libxcb-xkb1; do
         install -Dm644 "/usr/share/doc/$pkg/copyright" "$appdir/usr/share/doc/$pkg/copyright"
     fi
 done
-install -Dm644 "$root/README.md" "$root/LICENSE" "$root/assets/fonts/Michroma-OFL.txt" -t "$appdir/usr/share/doc/tmop"
+install -Dm644 "$root/README.md" "$root/LICENSE" "$root/assets/fonts/Michroma-OFL.txt" "$root/assets/fonts/NotoSansSC-OFL.txt" -t "$appdir/usr/share/doc/tmop"
 image=$name.AppImage
 # Extract-and-run: CI runners and containers have no FUSE to mount appimagetool's own image.
 # The runtime is passed in so appimagetool never fetches its unpinned "continuous" one.

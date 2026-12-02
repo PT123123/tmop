@@ -27,7 +27,7 @@ winget unpacks the zip into `%LOCALAPPDATA%\Microsoft\WinGet\Packages\PT123123.T
 I chose the versioned zips (`TMOP-v0.14.1-windows-x64.zip`, `...-arm64.zip`) over the bare
 `TMOP-windows-x64.exe` because winget needs a URL whose file never changes (the hash is pinned),
 and the bare exe is published under a version-less name that is replaced by every release. The zip
-holds `TMOP.exe`, `LICENSE`, `README.md`, `Michroma-OFL.txt` and `PawnIO-Modules-LGPL-2.1.txt`
+holds `TMOP.exe`, `LICENSE`, `README.md`, `Michroma-OFL.txt`, `NotoSansSC-OFL.txt` and `PawnIO-Modules-LGPL-2.1.txt`
 (checked by listing the real archives). The `-server.zip` (Mesa software OpenGL) is not included;
 it can become a second package later.
 

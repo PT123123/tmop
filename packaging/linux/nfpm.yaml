@@ -70,6 +70,11 @@ contents:
     dst: /usr/share/doc/tmop/Michroma-OFL.txt
     file_info:
       mode: 0644
+  - src: ${TMOP_ROOT}/assets/fonts/NotoSansSC-OFL.txt
+    expand: true
+    dst: /usr/share/doc/tmop/NotoSansSC-OFL.txt
+    file_info:
+      mode: 0644
 
 overrides:
   deb:

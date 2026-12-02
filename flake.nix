@@ -46,7 +46,7 @@
               install -Dm644 assets/icon/tmop-$size.png \
                 $out/share/icons/hicolor/''${size}x$size/apps/tmop.png
             done
-            install -Dm644 LICENSE README.md assets/fonts/Michroma-OFL.txt -t $out/share/doc/tmop
+            install -Dm644 LICENSE README.md assets/fonts/Michroma-OFL.txt assets/fonts/NotoSansSC-OFL.txt -t $out/share/doc/tmop
           '';
 
           # The binary links only libc, libm and libgcc_s. winit, glutin and xkbcommon load

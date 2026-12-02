@@ -69,7 +69,7 @@ chmod 755 "$app/Contents/MacOS/TMOP"
 sed "s/@VERSION@/$version/g" "$root/packaging/macos/Info.plist" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 printf 'APPL????' > "$app/Contents/PkgInfo"
-cp "$root/README.md" "$root/LICENSE" "$root/assets/fonts/Michroma-OFL.txt" "$app/Contents/Resources/"
+cp "$root/README.md" "$root/LICENSE" "$root/assets/fonts/Michroma-OFL.txt" "$root/assets/fonts/NotoSansSC-OFL.txt" "$app/Contents/Resources/"
 
 # The icon set iconutil expects: every size at 1x and 2x, from the 1024 px master where no
 # drawn size exists.
