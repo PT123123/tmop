@@ -89,7 +89,7 @@ pub fn reading(q: Quadrant, fd: &FrameData<'_>, fahrenheit: bool) -> Reading {
                 text: if fahrenheit { format!("{:.0}\u{b0}F", super::to_fahrenheit(h.c)) } else { format!("{:.0}\u{b0}C", h.c) },
                 aux: thermal_caption(&h),
             },
-            None => Reading { quadrant: q, fraction: None, text: "N/A".into(), aux: "no sensor".into() },
+            None => Reading { quadrant: q, fraction: None, text: "N/A".into(), aux: crate::i18n::t("no sensor").into() },
         },
         Quadrant::Power => Reading { quadrant: q, fraction: None, text: "N/A".into(), aux: String::new() },
     }
@@ -536,7 +536,7 @@ pub fn draw(ui: &mut egui::Ui, rect: Rect, skin: &Skin, fd: &FrameData<'_>, opac
     }
     let hide_title = skin.header.as_ref().and_then(|h| h.hide_title).unwrap_or(false);
     if !hide_title {
-        let title = skin.header.as_ref().and_then(|h| h.title.clone()).unwrap_or_else(|| DEFAULT_TITLE.to_string());
+        let title = skin.header.as_ref().and_then(|h| h.title.clone()).unwrap_or_else(|| crate::i18n::t(DEFAULT_TITLE).to_string());
         let tf = title_font(skin, typo.title.as_ref());
         let tracking = typo.title_tracking.unwrap_or(0.0);
         if tracking > 0.05 {
@@ -675,7 +675,7 @@ pub fn draw(ui: &mut egui::Ui, rect: Rect, skin: &Skin, fd: &FrameData<'_>, opac
     let row_f = font(typo.row.as_ref(), 10.0, FontWeight::Regular);
     let rowv_f = font(typo.row_value.as_ref(), 10.0, FontWeight::Bold);
     let hy = procs.top() + 6.0 + heading_f.size * 0.6;
-    painter.text(pos2(procs.left() + 8.0, hy), Align2::LEFT_CENTER, format!("TOP {} PROCESSES", l.procs_rows), heading_f.clone(), p.badge);
+    painter.text(pos2(procs.left() + 8.0, hy), Align2::LEFT_CENTER, crate::i18n::tf("TOP {} PROCESSES", &[&l.procs_rows]), heading_f.clone(), p.badge);
     painter.text(pos2(procs.right() - 8.0, hy), Align2::RIGHT_CENTER, "CPU", heading_f.clone(), p.secondary);
     let rule_y = (procs.top() + heading_f.size + 14.0).round() + 0.5;
     painter.line_segment([pos2(procs.left() + 8.0, rule_y), pos2(procs.right() - 8.0, rule_y)], Stroke::new(1.0_f32, p.rule));
@@ -744,7 +744,7 @@ fn draw_classic(ui: &mut egui::Ui, rect: Rect, skin: &Skin, fd: &FrameData<'_>, 
         let r = widgets::tracked_text(&painter, pos2(x, hc), Align2::LEFT_CENTER, &title, title_font(skin, typo.title.as_ref()), p.title, 0.14);
         x = r.right() + 8.0;
     }
-    painter.text(pos2(x, hc), Align2::LEFT_CENTER, format!("popout \u{b7} {:.0}%", opacity * 100.0), theme::mono(10.0), p.faint);
+    painter.text(pos2(x, hc), Align2::LEFT_CENTER, crate::i18n::tf("popout \u{b7} {}%", &[&format!("{:.0}", opacity * 100.0)]), theme::mono(10.0), p.faint);
     hline(header.bottom() + 0.5);
     let close = Rect::from_center_size(pos2(header.right() - 22.0, hc), Vec2::splat(28.0));
     let chev = Rect::from_center_size(close.center() - vec2(36.0, 0.0), Vec2::splat(28.0));
@@ -816,20 +816,20 @@ fn draw_classic(ui: &mut egui::Ui, rect: Rect, skin: &Skin, fd: &FrameData<'_>, 
     // Health line: a ring in the verdict's colour and the busiest app.
     let verdict = super::health::health(fd.snap, fd.rows, None, fd.lasting);
     let (word, level_color) = match verdict.level {
-        super::health::Level::Good => ("good", st.ok),
-        super::health::Level::Elevated => ("elevated", st.warn),
-        super::health::Level::Critical => ("critical", st.danger),
+        super::health::Level::Good => (crate::i18n::t("good"), st.ok),
+        super::health::Level::Elevated => (crate::i18n::t("elevated"), st.warn),
+        super::health::Level::Critical => (crate::i18n::t("critical"), st.danger),
     };
     let level_color = fade(level_color);
     let cy = y + (CLASSIC_HEALTH_H - 1.0) / 2.0;
     widgets::ring(&painter, pos2(rect.left() + 22.0, cy), 8.2, 2.2, 1.0, level_color, fade(pal.raise(0.10)));
     let health_f = theme::ui(12.0);
     let mut tx = rect.left() + 38.0;
-    for (text, color, f) in [("Health ", p.secondary, health_f.clone()), (word, level_color, theme::semibold(12.0))] {
+    for (text, color, f) in [(crate::i18n::t("Health "), p.secondary, health_f.clone()), (word, level_color, theme::semibold(12.0))] {
         tx = painter.text(pos2(tx, cy), Align2::LEFT_CENTER, text, f, color).right();
     }
     if let Some(busiest) = &verdict.busiest {
-        widgets::text_fit(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &format!(" \u{b7} {busiest} busiest"), health_f, p.secondary, (rect.right() - 12.0 - tx).max(20.0));
+        widgets::text_fit(&painter, pos2(tx, cy), Align2::LEFT_CENTER, &crate::i18n::tf(" \u{b7} {} busiest", &[busiest]), health_f, p.secondary, (rect.right() - 12.0 - tx).max(20.0));
     }
     y += CLASSIC_HEALTH_H;
     hline(y - 0.5);
@@ -837,7 +837,7 @@ fn draw_classic(ui: &mut egui::Ui, rect: Rect, skin: &Skin, fd: &FrameData<'_>, 
     // Top processes by CPU.
     let heading_f = font(typo.heading.as_ref(), 6.75, FontWeight::Regular);
     let hy = y + 14.0;
-    widgets::tracked_text(&painter, pos2(rect.left() + 12.0, hy), Align2::LEFT_CENTER, &format!("TOP {} PROCESSES", l.procs_rows), heading_f.clone(), p.faint, 0.14);
+    widgets::tracked_text(&painter, pos2(rect.left() + 12.0, hy), Align2::LEFT_CENTER, &crate::i18n::tf("TOP {} PROCESSES", &[&l.procs_rows]), heading_f.clone(), p.faint, 0.14);
     let tri = pos2(rect.right() - 16.0, hy + 0.5);
     painter.add(Shape::convex_polygon(vec![tri + vec2(-3.0, -2.0), tri + vec2(3.0, -2.0), tri + vec2(0.0, 2.5)], accent_ui, Stroke::NONE));
     widgets::tracked_text(&painter, pos2(tri.x - 7.0, hy), Align2::RIGHT_CENTER, "CPU", heading_f, accent_ui, 0.1);

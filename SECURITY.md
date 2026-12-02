@@ -3,14 +3,14 @@
 ## Reporting a vulnerability
 
 Please report security problems privately, not in a public issue. Use
-**[Report a vulnerability](https://github.com/tekikaito/tmop/security/advisories/new)** on the
+**[Report a vulnerability](https://github.com/PT123123/tmop/security/advisories/new)** on the
 repository's *Security* tab. Say which version of TMOP and which operating system you use, and how
 to reproduce the problem.
 
 ## Supported versions
 
 Fixes go into the newest release. Please check that the problem is still there in the
-[latest release](https://github.com/tekikaito/tmop/releases/latest) before you report it.
+[latest release](https://github.com/PT123123/tmop/releases/latest) before you report it.
 
 ## Verifying a download
 

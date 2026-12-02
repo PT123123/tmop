@@ -20,7 +20,7 @@ while true; do
   if [ $((i % 2)) -eq 0 ]; then
     curl -sSL --max-time 20 -o /dev/null "https://github.com/pal1000/mesa-dist-win/archive/refs/tags/26.2.7.zip" &
   else
-    curl -sSL --max-time 20 -o /dev/null "https://github.com/tekikaito/tmop/archive/refs/heads/main.zip" &
+    curl -sSL --max-time 20 -o /dev/null "https://github.com/PT123123/tmop/archive/refs/heads/main.zip" &
   fi
   sleep $((2 + i % 3))
   wait

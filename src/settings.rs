@@ -54,6 +54,8 @@ pub struct Settings {
 pub struct General {
     /// An [`UpdateSpeed`] token.
     pub update_speed: String,
+    /// The interface language: `zh-CN` (the default) or `en-US`.
+    pub application_language: String,
     /// A page id (`summary`, `processes`, ...).
     pub default_page: String,
     /// `celsius` or `fahrenheit`.
@@ -319,6 +321,7 @@ impl Default for General {
     fn default() -> Self {
         Self {
             update_speed: "medium".into(),
+            application_language: "zh-CN".into(),
             default_page: "summary".into(),
             temperature_unit: "celsius".into(),
             show_self_in_reports: false,
@@ -625,6 +628,7 @@ fn backup(path: &Path, v: u32, text: &str) -> std::io::Result<()> {
 /// its own extra keys (`popoutMode`, `recordingFolder`, ...) at the top level. Other keys are dropped.
 const V12_KEYS: &[(&str, &str)] = &[
     ("updateSpeed", "general.updateSpeed"),
+    ("applicationLanguage", "general.applicationLanguage"),
     ("defaultPage", "general.defaultPage"),
     ("temperatureUnit", "general.temperatureUnit"),
     ("showSelfInReports", "general.showSelfInReports"),
@@ -1059,6 +1063,16 @@ mod tests {
         assert_eq!(s.appearance.display_font, "Michroma");
         assert_eq!(s.graphs.history_multiplier, 15);
         assert_eq!(s.popout, Popout::default());
+    }
+
+    /// Chinese is the default interface language; a saved `en-US` round-trips.
+    #[test]
+    fn language_defaults_to_chinese() {
+        assert_eq!(Settings::default().general.application_language, "zh-CN");
+        let load = parse(r#"{"version":1,"general":{}}"#);
+        assert_eq!(load.settings.general.application_language, "zh-CN");
+        let load = parse(r#"{"version":1,"general":{"applicationLanguage":"en-US"}}"#);
+        assert_eq!(load.settings.general.application_language, "en-US");
     }
 
     #[test]

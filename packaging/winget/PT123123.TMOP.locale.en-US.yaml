@@ -1,17 +1,17 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
-PackageIdentifier: tekikaito.TMOP
+PackageIdentifier: PT123123.TMOP
 PackageVersion: 0.14.1
 PackageLocale: en-US
-Publisher: tekikaito
-PublisherUrl: https://github.com/tekikaito
-PublisherSupportUrl: https://github.com/tekikaito/tmop/issues
-Author: tekikaito
+Publisher: PT123123
+PublisherUrl: https://github.com/PT123123
+PublisherSupportUrl: https://github.com/PT123123/tmop/issues
+Author: PT123123
 PackageName: TMOP
-PackageUrl: https://tekikaito.github.io/tmop/
+PackageUrl: https://pt123123.github.io/tmop/
 License: GPL-3.0-only
-LicenseUrl: https://github.com/tekikaito/tmop/blob/v0.14.1/LICENSE
-Copyright: Copyright (c) tekikaito
+LicenseUrl: https://github.com/PT123123/tmop/blob/v0.14.1/LICENSE
+Copyright: Copyright (c) PT123123
 ShortDescription: Task Manager OverPowered, a skinnable task manager and system monitor.
 Description: |-
   TMOP shows what your computer is doing: processor, memory, disk, network, graphics card, running programs, services, startup apps, installed apps and more, live. It is one portable executable that keeps its settings in %LOCALAPPDATA%\TMOP. It can optionally take over Ctrl+Shift+Esc from Windows Task Manager (needs administrator permission, reversible in its settings).
@@ -22,6 +22,6 @@ Tags:
 - process
 - system-monitor
 - task-manager
-ReleaseNotesUrl: https://github.com/tekikaito/tmop/releases/tag/v0.14.1
+ReleaseNotesUrl: https://github.com/PT123123/tmop/releases/tag/v0.14.1
 ManifestType: defaultLocale
 ManifestVersion: 1.28.0

@@ -75,7 +75,8 @@ pub fn row_ui<R>(ui: &mut egui::Ui, rect: Rect, add: impl FnOnce(&mut egui::Ui) 
 /// so a second line reads as the explanation of the first, and a text wider than `rect` wraps
 /// inside it instead of running over its neighbours.
 pub fn empty_state(p: &egui::Painter, rect: Rect, pal: &Palette, text: &str) {
-    let mut job = egui::text::LayoutJob::simple(text.to_string(), theme::ui(13.0), pal.text_faint, rect.width().max(120.0));
+    let text = crate::i18n::td(text);
+    let mut job = egui::text::LayoutJob::simple(text.as_ref().to_string(), theme::ui(13.0), pal.text_faint, rect.width().max(120.0));
     job.halign = Align::Center;
     let galley = p.layout_job(job);
     // A centred galley is laid out around x = 0.
@@ -247,7 +248,8 @@ pub fn section_title_width(p: &egui::Painter, title: &str) -> f32 {
 /// `right` text. Returns the content rect below the 22 px heading row (padding 18 / 22).
 pub fn section_card(p: &egui::Painter, rect: Rect, pal: &Palette, title: &str, right: &str) -> Rect {
     card(p, rect, pal);
-    tracked_text(p, pos2(rect.left() + 22.0, rect.top() + 18.0), Align2::LEFT_TOP, &title.to_uppercase(), theme::semibold(SECTION_TITLE_SIZE), pal.text_faint, SECTION_TITLE_TRACKING);
+    let heading = if crate::i18n::is_chinese() { title.to_string() } else { title.to_uppercase() };
+    tracked_text(p, pos2(rect.left() + 22.0, rect.top() + 18.0), Align2::LEFT_TOP, &heading, theme::semibold(SECTION_TITLE_SIZE), pal.text_faint, SECTION_TITLE_TRACKING);
     if !right.is_empty() {
         let clip = p.with_clip_rect(rect.shrink(2.0));
         clip.text(pos2(rect.right() - 22.0, rect.top() + 18.0), Align2::RIGHT_TOP, right, theme::mono(12.0), pal.text_faint);
@@ -432,6 +434,9 @@ pub fn dialog_open(ctx: &egui::Context) -> bool {
 /// Dialog heading: an optional 48 px tinted icon box, the title in Light 22 (text between `**`
 /// pairs is Medium) and a 14 px paragraph below it.
 pub fn dialog_header(ui: &mut egui::Ui, pal: &Palette, icon: Option<(Icon, Color32)>, title: &str, body: &str) {
+    let title = crate::i18n::td(title);
+    let body = crate::i18n::td(body);
+    let (title, body) = (title.as_ref(), body.as_ref());
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 16.0;
         if let Some((icon, color)) = icon {
@@ -507,6 +512,8 @@ pub fn dialog_buttons(ui: &mut egui::Ui, pal: &Palette, buttons: &[DialogButton<
 /// A context-menu row (34 px, radius 4) with the label at the left and a mono shortcut `hint`
 /// at the right; `danger` rows use the danger text colour. Closes the menu when clicked.
 pub fn menu_item(ui: &mut egui::Ui, label: &str, hint: Option<&str>, danger: bool) -> bool {
+    let label = crate::i18n::td(label);
+    let label = label.as_ref();
     let w = ui.available_width().max(220.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 34.0), Sense::click());
     let p = ui.painter();

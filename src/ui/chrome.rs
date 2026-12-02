@@ -31,6 +31,29 @@ fn join_machine(host: Option<String>, user: Option<String>) -> String {
     [host, user].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ")
 }
 
+/// A duration as the low-power tooltip writes it: seconds with up to two decimals.
+fn sample_secs(d: Duration) -> String {
+    let text = format!("{:.2}", d.as_secs_f32());
+    format!("{} s", text.trim_end_matches('0').trim_end_matches('.'))
+}
+
+/// [`crate::lowpower::tooltip`] in the current language: the reason, the effective sample rate,
+/// and what the mode leaves out.
+fn low_power_tip(why: crate::lowpower::Why, configured: Option<Duration>, recording: bool) -> String {
+    let rate = match crate::lowpower::interval(configured, true, recording) {
+        _ if recording => crate::i18n::t("sampling at the set rate while recording").to_string(),
+        None => crate::i18n::t("sampling paused").to_string(),
+        Some(d) if Some(d) == configured => crate::i18n::tf("sampling every {}", &[&sample_secs(d)]),
+        Some(d) => crate::i18n::tf("sampling every {} instead of {}", &[&sample_secs(d), &sample_secs(configured.unwrap_or_default())]),
+    };
+    let reason = match why {
+        crate::lowpower::Why::Setting => crate::i18n::t("Low-power mode is on (Settings > General)."),
+        crate::lowpower::Why::Battery => crate::i18n::t("Low-power mode is on because this computer runs on its battery (Settings > General)."),
+    };
+    let tail = crate::i18n::tf("Graphs: no glide, glow or fill; {}; fewer redraws while the window is in the background. Readings stay exact.", &[&rate]);
+    format!("{reason}\n{tail}")
+}
+
 /// A 40 x 40 icon button of the header: faint icon, bright on hover, `selection` fill when `on`.
 fn icon_button(ui: &mut egui::Ui, rect: Rect, id: &str, icon: Icon, pal: &Palette, on: bool, tip: &str) -> Response {
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
@@ -78,7 +101,7 @@ impl App {
             right -= if pin_rect.is_some() { 128.0 } else { 84.0 } + 14.0;
             let mut readouts: Vec<(&str, String)> = vec![("CPU", format!("{:.0}%", self.smooth.cpu)), ("RAM", format!("{:.0}%", self.smooth.memory))];
             if snap.disk_known() {
-                readouts.push(("DISK", format!("{:.0}%", self.smooth.disk)));
+                readouts.push((crate::i18n::t("Disk"), format!("{:.0}%", self.smooth.disk)));
             }
             if snap.gpu.available {
                 readouts.push(("GPU", format!("{:.0}%", self.smooth.gpu)));
@@ -123,7 +146,7 @@ impl App {
                     widgets::text_edit(
                         egui::TextEdit::singleline(&mut self.filter)
                             .id(id)
-                            .hint_text(egui::RichText::new("Search processes by name, PID, user, description").color(pal.text_faint))
+                            .hint_text(egui::RichText::new(crate::i18n::t("Search processes by name, PID, user, description")).color(pal.text_faint))
                             .font(theme::ui(14.0))
                             .align(egui::Align2::LEFT_CENTER)
                             .desired_width(edit.width() + 8.0),
@@ -141,7 +164,8 @@ impl App {
             // Pin: always on top.
             let on_top = self.settings.window.always_on_top;
             if let Some(pin_rect) = pin_rect {
-                if icon_button(ui, pin_rect, "hdr-pin", Icon::Pin, pal, on_top, if on_top { "Always on top: on" } else { "Always on top" }).clicked() {
+                let tip = if on_top { crate::i18n::t("Always on top: on") } else { crate::i18n::t("Always on top") };
+                if icon_button(ui, pin_rect, "hdr-pin", Icon::Pin, pal, on_top, tip).clicked() {
                     self.settings.window.always_on_top = !on_top;
                     self.settings_dirty = true;
                 }
@@ -149,9 +173,10 @@ impl App {
             // Theme: the other polarity.
             let (icon, polarity) = if pal.dark { (Icon::Moon, "light") } else { (Icon::Sun, "dark") };
             // The button always lands on the built-in theme of the other polarity.
+            let polarity = crate::i18n::td(polarity);
             let tip = match self.settings.appearance.theme.as_str() {
-                "dark" | "light" => format!("Switch to {polarity} theme"),
-                _ => format!("Switch to the built-in {polarity} theme (your palette stays available in Settings)"),
+                "dark" | "light" => crate::i18n::tf("Switch to {} theme", &[&polarity]),
+                _ => crate::i18n::tf("Switch to the built-in {} theme (your palette stays available in Settings)", &[&polarity]),
             };
             if icon_button(ui, theme_rect, "hdr-theme", icon, pal, false, &tip).clicked() {
                 self.settings.appearance.theme = if pal.dark { "light" } else { "dark" }.into();
@@ -159,7 +184,7 @@ impl App {
                 self.palette_ui.note_theme_change(&self.palettes);
             }
             // Overflow menu.
-            let dots = icon_button(ui, dots_rect, "hdr-dots", Icon::Dots, pal, false, "More");
+            let dots = icon_button(ui, dots_rect, "hdr-dots", Icon::Dots, pal, false, crate::i18n::t("More"));
             let menu_id = ui.scope_id().with("hdr-menu");
             if dots.clicked() {
                 egui::Popup::toggle_id(ui.ctx(), menu_id);
@@ -188,8 +213,8 @@ impl App {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     let line = |ui: &mut egui::Ui, text: egui::RichText| ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend));
                     line(ui, egui::RichText::new(format!("{} ({})", crate::APP_NAME, crate::APP_LONG_NAME)).font(theme::semibold(13.0)).color(pal.text));
-                    line(ui, egui::RichText::new(format!("A skinnable system monitor for {}.", crate::platform::os_name())).font(theme::ui(12.0)).color(pal.text_dim));
-                    line(ui, egui::RichText::new("No network access, no licensing, no telemetry.").font(theme::ui(12.0)).color(pal.text_dim));
+                    line(ui, egui::RichText::new(crate::i18n::tf("A skinnable system monitor for {}.", &[&crate::platform::os_name()])).font(theme::ui(12.0)).color(pal.text_dim));
+                    line(ui, egui::RichText::new(crate::i18n::t("No network access, no licensing, no telemetry.")).font(theme::ui(12.0)).color(pal.text_dim));
                 });
                 ui.separator();
                 if kit::menu_item(ui, "Exit", None, false) {
@@ -297,12 +322,12 @@ impl App {
             }
             let settings = Rect::from_min_size(pos2(x, bottom_top), vec2(RAIL_ITEM.0, item_h));
             let resp = Self::rail_item(ui, &p, settings, settings, "nav-settings", Icon::Gear, "Settings", self.page == Page::Settings, pal);
-            if resp.on_hover_text(format!("Settings  {}", Page::Settings.shortcut())).clicked() {
+            if resp.on_hover_text(crate::i18n::tf("Settings  {}", &[&Page::Settings.shortcut()])).clicked() {
                 self.page = Page::Settings;
             }
             let popout = Rect::from_min_size(pos2(x, bottom_top + step), vec2(RAIL_ITEM.0, item_h));
             let resp = Self::rail_item(ui, &p, popout, popout, "nav-popout", Icon::Popout, "Popout", self.popout_open, pal);
-            if resp.on_hover_text(if self.popout_open { "Close the popout" } else { "Open the popout" }).clicked() {
+            if resp.on_hover_text(if self.popout_open { crate::i18n::t("Close the popout") } else { crate::i18n::t("Open the popout") }).clicked() {
                 let open = !self.popout_open;
                 self.set_popout(open);
             }
@@ -331,7 +356,7 @@ impl App {
             // Low-power mode says so (#194): what it reduces, and whether the battery turned it on.
             if let Some(why) = self.low_power() {
                 let chip = widgets::chip(p, pos2(x, r.center().y), "Low power", pal.accent, None);
-                let tip = crate::lowpower::tooltip(why, self.settings.update_speed().interval(), self.recorder.is_recording());
+                let tip = low_power_tip(why, self.settings.update_speed().interval(), self.recorder.is_recording());
                 let resp = ui.interact(chip, ui.scope_id().with("status-low-power"), Sense::click()).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.clicked() {
                     self.page = Page::Settings;
@@ -341,18 +366,18 @@ impl App {
             }
             let p = ui.painter();
             let mut parts: Vec<(String, Color32)> = vec![
-                (if healthy { "Native providers healthy".to_string() } else { snap.errors[0].clone() }, pal.text_faint),
-                (format!("{} processes", snap.process_count), pal.text_faint),
+                (if healthy { crate::i18n::t("Native providers healthy").to_string() } else { snap.errors[0].clone() }, pal.text_faint),
+                (crate::i18n::tf("{} processes", &[&snap.process_count]), pal.text_faint),
             ];
             if let Some(ip) = &self.ip.0 {
                 parts.push((format!("IP {ip}"), pal.accent));
             }
-            parts.push((format!("Generation {}", snap.seq), pal.text_faint));
+            parts.push((crate::i18n::tf("Generation {}", &[&snap.seq]), pal.text_faint));
             if self.settings.window.uptime_visible {
-                parts.push((format!("Up {}", fmt_hms(snap.uptime)), pal.text_faint));
+                parts.push((crate::i18n::tf("Up {}", &[&fmt_hms(snap.uptime)]), pal.text_faint));
             }
             if !self.status_seen.0.is_empty() && self.status_seen.1.elapsed() < Duration::from_secs(10) {
-                parts.push((self.status_seen.0.clone(), pal.text));
+                parts.push((crate::i18n::prose(&self.status_seen.0), pal.text));
             }
             let right_reserved = 300.0;
             let clip = p.with_clip_rect(Rect::from_min_max(r.min, pos2(r.right() - right_reserved, r.bottom())));
@@ -403,16 +428,16 @@ impl App {
             p.line_segment([pos2(ball.x + 17.5, r.top() + 6.0), pos2(ball.x + 17.5, r.bottom() - 6.0)], Stroke::new(1.0_f32, pal.panel_stroke));
             if rec_resp.clicked() && !rec {
                 if let Err(e) = self.recorder.start(None) {
-                    self.status = format!("Recording: {e}");
+                    self.status = crate::i18n::tf("Recording: {}", &[&e]);
                 }
             }
             if stop_resp.clicked() && rec {
                 if let Some(path) = self.recorder.stop() {
-                    self.status = format!("Recording saved to {}", path.display());
+                    self.status = crate::i18n::tf("Recording saved to {}", &[&path.display().to_string()]);
                 }
             }
-            rec_resp.on_hover_text(if rec { "Recording" } else { "Start recording to the recordings folder" });
-            stop_resp.on_hover_text("Stop recording");
+            rec_resp.on_hover_text(if rec { crate::i18n::t("Recording") } else { crate::i18n::t("Start recording to the recordings folder") });
+            stop_resp.on_hover_text(crate::i18n::t("Stop recording"));
         });
     }
 
@@ -422,6 +447,9 @@ impl App {
         let full = ui.max_rect();
         let p = ui.painter();
         let x = full.left() + 12.0;
+        // The page's own title, in the UI language (a title the page already translated stays as it is).
+        let title = crate::i18n::td(title);
+        let title = title.as_ref();
         if subtitle.is_empty() {
             p.text(pos2(x, full.top() + HEADER_H / 2.0), Align2::LEFT_CENTER, title, theme::light(30.0), pal.text);
         } else {

@@ -89,7 +89,8 @@ impl PaletteUi {
         }
         self.save_due = None;
         let p = pals.get(&self.editing.as_ref()?.0)?;
-        p.save().err().map(|e| format!("Could not save palette {}: {e}", p.name))
+        let name = crate::i18n::td(&p.name).into_owned();
+        p.save().err().map(|e| crate::i18n::tf("Could not save palette {}: {}", &[&name, &e]))
     }
 
     /// The theme changed (Theme combo, or the header's light/dark button): saves the edits, closes
@@ -148,14 +149,19 @@ fn display_font_row(ui: &mut egui::Ui, pal: &Palette, a: &mut settings::Appearan
     let mut changed = false;
     let hint = "Headings, names and large values: page titles, device and process names, and the Classic popout's title. Other text stays Inter.";
     row_hint(ui, pal, "Display font", hint, |ui| {
-        egui::ComboBox::from_id_salt("display-font").width(200.0).selected_text(theme::button_text(fonts::picker_label(&a.display_font, missing))).show_ui(ui, |ui| {
+        let picker = if missing && !fonts::is_built_in(&a.display_font) && !fonts::is_classic(&a.display_font) {
+            crate::i18n::tf("{} (not installed)", &[&a.display_font])
+        } else {
+            crate::i18n::td(&fonts::picker_label(&a.display_font, missing)).into_owned()
+        };
+        egui::ComboBox::from_id_salt("display-font").width(200.0).selected_text(theme::button_text(picker)).show_ui(ui, |ui| {
             let built_in = fonts::is_built_in(&a.display_font);
-            if ui.selectable_label(built_in, theme::button_text(fonts::BUILT_IN_LABEL)).clicked() && !built_in {
+            if ui.selectable_label(built_in, theme::button_text(crate::i18n::t(fonts::BUILT_IN_LABEL))).clicked() && !built_in {
                 a.display_font = fonts::BUILT_IN.into();
                 changed = true;
             }
             let classic = fonts::is_classic(&a.display_font);
-            if ui.selectable_label(classic, theme::button_text(fonts::CLASSIC_LABEL)).clicked() && !classic {
+            if ui.selectable_label(classic, theme::button_text(crate::i18n::t(fonts::CLASSIC_LABEL))).clicked() && !classic {
                 a.display_font = fonts::CLASSIC.into();
                 changed = true;
             }
@@ -172,7 +178,7 @@ fn display_font_row(ui: &mut egui::Ui, pal: &Palette, a: &mut settings::Appearan
                     }
                 }
                 None => {
-                    ui.label(RichText::new("Listing installed fonts\u{2026}").font(theme::ui(12.0)).color(pal.text_faint));
+                    ui.label(RichText::new(crate::i18n::t("Listing installed fonts\u{2026}")).font(theme::ui(12.0)).color(pal.text_faint));
                 }
             }
         });
@@ -188,7 +194,7 @@ fn color_row(ui: &mut egui::Ui, pal: &Palette, p: &mut Palette, r: Role) -> bool
         let c = p.role_mut(r.key).expect("palette role");
         if let Some(w) = warning {
             ui.label(RichText::new(format!("\u{26a0} {w:.1}:1")).font(theme::ui(12.0)).color(pal.warn))
-                .on_hover_text(format!("Text contrast is below {MIN_CONTRAST}:1 (WCAG AA). The palette is still saved."));
+                .on_hover_text(crate::i18n::tf("Text contrast is below {}:1 (WCAG AA). The palette is still saved.", &[&MIN_CONTRAST]));
         }
         changed = widgets::color_edit(ui, pal, r.key, c);
     });
@@ -208,7 +214,7 @@ fn metric_color_rows(ui: &mut egui::Ui, pal: &Palette, g: &mut settings::Graphs)
         for (key, label) in METRICS {
             let mut c = custom.get(key);
             row(ui, pal, label, |ui| {
-                let reset = ui.add_enabled_ui(g.metric_colors.contains_key(key), |ui| Button::new("Reset").size(ButtonSize::Small).icon(Icon::Refresh).show(ui, pal).on_hover_text("Back to the built-in colour").clicked()).inner;
+                let reset = ui.add_enabled_ui(g.metric_colors.contains_key(key), |ui| Button::new("Reset").size(ButtonSize::Small).icon(Icon::Refresh).show(ui, pal).on_hover_text(crate::i18n::t("Back to the built-in colour")).clicked()).inner;
                 if reset {
                     g.metric_colors.remove(key);
                     changed = true;
@@ -242,7 +248,7 @@ fn palette_controls(ui: &mut egui::Ui, pal: &Palette, s: &mut Settings, pals: &m
     let theme_ids = [SYSTEM, "dark", "light"];
     let active = theme_ids.iter().position(|id| *id == s.appearance.theme).unwrap_or(usize::MAX);
     row(ui, pal, "Theme", |ui| {
-        if let Some(i) = widgets::segmented(ui, &["System", "Dark", "Light"], active, pal, false) {
+        if let Some(i) = widgets::segmented(ui, &[crate::i18n::t("System"), crate::i18n::t("Dark"), crate::i18n::t("Light")], active, pal, false) {
             s.appearance.theme = theme_ids[i].into();
             changed = true;
         }
@@ -252,18 +258,19 @@ fn palette_controls(ui: &mut egui::Ui, pal: &Palette, s: &mut Settings, pals: &m
     }
     let Some(cur) = pals.get(current).cloned() else { return changed };
     let custom = !cur.is_built_in();
+    let cur_name = crate::i18n::td(&cur.name).into_owned();
     let editing = pui.editing.as_ref().is_some_and(|(id, _)| id == current);
     let mut picked = false;
     row(ui, pal, "Palette", |ui| {
         // Added right to left: Export is the rightmost, the picker the leftmost.
         ui.add_enabled_ui(pui.dialog.is_none(), |ui| {
-            if small_button(ui, pal, "Export").on_hover_text(format!("Save {} as a .{} file", cur.name, palette::EXTENSION)).clicked() {
+            if small_button(ui, pal, "Export").on_hover_text(crate::i18n::tf("Save {} as a .{} file", &[&cur_name, &palette::EXTENSION])).clicked() {
                 let file_name = format!("{}.{}", cur.id, palette::EXTENSION);
-                let d = FileDialog { save: true, title: "Export palette".into(), filter: ("TMOP palette".into(), palette::EXTENSION.into()), file_name, owner: pui.owner };
+                let d = FileDialog { save: true, title: crate::i18n::t("Export palette").into(), filter: (crate::i18n::t("TMOP palette").into(), palette::EXTENSION.into()), file_name, owner: pui.owner };
                 pui.dialog = Some((Some(cur.id.clone()), file_dialog(d)));
             }
             if small_button(ui, pal, "Import").clicked() {
-                let d = FileDialog { save: false, title: "Import palette".into(), filter: ("TMOP palette".into(), palette::EXTENSION.into()), file_name: String::new(), owner: pui.owner };
+                let d = FileDialog { save: false, title: crate::i18n::t("Import palette").into(), filter: (crate::i18n::t("TMOP palette").into(), palette::EXTENSION.into()), file_name: String::new(), owner: pui.owner };
                 pui.dialog = Some((None, file_dialog(d)));
             }
         });
@@ -277,8 +284,8 @@ fn palette_controls(ui: &mut egui::Ui, pal: &Palette, s: &mut Settings, pals: &m
             }
         })
         .response
-        .on_disabled_hover_text("Built-in palettes are read-only; duplicate one to edit it.");
-        if small_button(ui, pal, "Duplicate").on_hover_text(format!("Make an editable copy of {}", cur.name)).clicked() {
+        .on_disabled_hover_text(crate::i18n::t("Built-in palettes are read-only; duplicate one to edit it."));
+        if small_button(ui, pal, "Duplicate").on_hover_text(crate::i18n::tf("Make an editable copy of {}", &[&cur_name])).clicked() {
             pui.message = pui.close_editor(pals);
             match pals.duplicate(current) {
                 Ok(id) => {
@@ -288,20 +295,20 @@ fn palette_controls(ui: &mut egui::Ui, pal: &Palette, s: &mut Settings, pals: &m
                         pui.open_editor(p);
                     }
                 }
-                Err(e) => pui.message = Some(format!("Duplicate failed: {e}")),
+                Err(e) => pui.message = Some(crate::i18n::tf("Duplicate failed: {}", &[&e])),
             }
         }
         let selected = if s.appearance.theme == SYSTEM {
-            format!("{} (system)", cur.name)
+            crate::i18n::tf("{} (system)", &[&cur_name])
         } else {
             match pals.get(&s.appearance.theme) {
-                Some(p) => p.name.clone(),
-                None => format!("{} (not installed)", s.appearance.theme),
+                Some(p) => crate::i18n::td(&p.name).into_owned(),
+                None => crate::i18n::tf("{} (not installed)", &[&s.appearance.theme]),
             }
         };
         egui::ComboBox::from_id_salt("theme").width(200.0).selected_text(theme::button_text(selected)).show_ui(ui, |ui| {
             for p in &pals.palettes {
-                picked |= ui.selectable_value(&mut s.appearance.theme, p.id.clone(), theme::button_text(&p.name)).changed();
+                picked |= ui.selectable_value(&mut s.appearance.theme, p.id.clone(), theme::button_text(crate::i18n::td(&p.name).into_owned())).changed();
             }
         });
     });
@@ -339,13 +346,14 @@ fn palette_controls(ui: &mut egui::Ui, pal: &Palette, s: &mut Settings, pals: &m
             let name = pui.rename.take().unwrap_or_default();
             if ok && !name.trim().is_empty() {
                 if let Err(e) = pals.rename(current, &name) {
-                    pui.message = Some(format!("Rename failed: {e}"));
+                    pui.message = Some(crate::i18n::tf("Rename failed: {}", &[&e]));
                 }
             }
         }
         if pui.confirm_delete {
             let mut answer = None;
-            row(ui, pal, &format!("Delete {}?", cur.name), |ui| {
+            let confirm = crate::i18n::tf("Delete {}?", &[&cur_name]);
+            row(ui, pal, &confirm, |ui| {
                 if small_button(ui, pal, "Cancel").clicked() {
                     answer = Some(false);
                 }
@@ -364,7 +372,7 @@ fn palette_controls(ui: &mut egui::Ui, pal: &Palette, s: &mut Settings, pals: &m
                             s.appearance.theme = SYSTEM.into();
                             changed = true;
                         }
-                        Err(e) => pui.message = Some(format!("Delete failed: {e}")),
+                        Err(e) => pui.message = Some(crate::i18n::tf("Delete failed: {}", &[&e])),
                     }
                 }
             }
@@ -384,7 +392,8 @@ fn palette_editor(ui: &mut egui::Ui, pal: &Palette, pals: &mut PaletteCatalog, p
     let Some(p) = pals.get_mut(id) else { return };
     let mut edited = false;
     ui.add_space(6.0);
-    ui.label(RichText::new(format!("Editing {}", p.name)).font(theme::bold(13.0)).color(pal.text));
+    let name = crate::i18n::td(&p.name).into_owned();
+    ui.label(RichText::new(crate::i18n::tf("Editing {}", &[&name])).font(theme::bold(13.0)).color(pal.text));
     edited |= toggle_row(ui, pal, &mut p.palette.dark, "Dark palette");
     for r in CORE_ROLES {
         if color_row(ui, pal, &mut p.palette, r) {
@@ -400,10 +409,12 @@ fn palette_editor(ui: &mut egui::Ui, pal: &Palette, pals: &mut PaletteCatalog, p
             .contrast_warnings()
             .into_iter()
             .filter(|(k, _)| !CORE_ROLES.iter().any(|r| r.key == *k))
-            .filter_map(|(k, c)| ROLES.iter().find(|r| r.key == k).map(|r| format!("{} {c:.1}:1", r.label)))
+            .filter_map(|(k, c)| ROLES.iter().find(|r| r.key == k).map(|r| format!("{} {c:.1}:1", crate::i18n::t(r.label))))
             .collect();
         if !hidden.is_empty() {
-            ui.label(RichText::new(format!("\u{26a0} Text contrast below {MIN_CONTRAST}:1 on {}. Turn on Advanced to adjust these roles.", hidden.join(", "))).font(theme::ui(12.0)).color(pal.warn));
+            let names = hidden.join(", ");
+            let text = crate::i18n::tf("\u{26a0} Text contrast below {}:1 on {}. Turn on Advanced to adjust these roles.", &[&MIN_CONTRAST, &names]);
+            ui.label(RichText::new(text).font(theme::ui(12.0)).color(pal.warn));
         }
     }
     toggle_row(ui, pal, &mut pui.advanced, "Advanced: all 22 roles");
@@ -414,7 +425,7 @@ fn palette_editor(ui: &mut egui::Ui, pal: &Palette, pals: &mut PaletteCatalog, p
     }
     let mut revert = false;
     row(ui, pal, "", |ui| {
-        revert = Button::new("Revert to file on disk").size(ButtonSize::Small).icon(Icon::Refresh).show(ui, pal).on_hover_text("Undo every change made since the editor was opened").clicked();
+        revert = Button::new("Revert to file on disk").size(ButtonSize::Small).icon(Icon::Refresh).show(ui, pal).on_hover_text(crate::i18n::t("Undo every change made since the editor was opened")).clicked();
     });
     if revert {
         if let Some((_, original)) = pui.editing {
@@ -444,7 +455,7 @@ fn accent_row(ui: &mut egui::Ui, pal: &Palette, a: &mut settings::Appearance, ba
             } else if resp.hovered() {
                 ui.painter().rect_stroke(r.shrink(1.0), 5.0, Stroke::new(2.0_f32, pal.raise(0.4)), egui::StrokeKind::Outside);
             }
-            if resp.on_hover_text(name).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
+            if resp.on_hover_text(crate::i18n::td(name).into_owned()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && !on {
                 a.accent = hex.into();
                 changed = true;
             }
@@ -482,7 +493,8 @@ fn section(ui: &mut egui::Ui, pal: &Palette, sections: &mut Sections, title: &st
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
         if !title.is_empty() {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
-            widgets::tracked_text(ui.painter(), r.left_top(), Align2::LEFT_TOP, &title.to_uppercase(), theme::semibold(11.0), pal.text_faint, 0.16);
+            let heading = if crate::i18n::is_chinese() { title.to_string() } else { title.to_uppercase() };
+            widgets::tracked_text(ui.painter(), r.left_top(), Align2::LEFT_TOP, &heading, theme::semibold(11.0), pal.text_faint, 0.16);
             ui.add_space(8.0);
         }
         add(ui);
@@ -503,6 +515,9 @@ fn row(ui: &mut egui::Ui, pal: &Palette, label: &str, controls: impl FnOnce(&mut
 /// A settings row: a hairline, the label (and a faint hint line under it) at the left and the
 /// controls at the right. Controls are added right to left: the first one added is the rightmost.
 pub(super) fn row_hint(ui: &mut egui::Ui, pal: &Palette, label: &str, hint: &str, controls: impl FnOnce(&mut egui::Ui)) {
+    let label = crate::i18n::td(label);
+    let hint = crate::i18n::td(hint);
+    let (label, hint) = (label.as_ref(), hint.as_ref());
     let w = ui.available_width();
     let text_w = if hint.is_empty() { w } else { (w * 0.62).clamp(160.0, 560.0) };
     let label_g = ui.painter().layout(label.to_string(), theme::ui(13.0), pal.text, text_w);
@@ -537,7 +552,7 @@ fn alerts_rows(ui: &mut egui::Ui, pal: &Palette, a: &mut settings::Alerts, therm
         let mut changed = false;
         row(ui, pal, label, |ui| {
             changed |= widgets::toggle(ui, enabled, pal).changed();
-            changed |= ui.add(egui::DragValue::new(seconds).range(1..=3600).prefix("for ").suffix(" s")).changed();
+            changed |= ui.add(egui::DragValue::new(seconds).range(1..=3600).prefix(crate::i18n::t("for ")).suffix(crate::i18n::t(" s"))).changed();
             changed |= ui.add(egui::DragValue::new(above).range(1..=100).suffix(" %")).changed();
         });
         changed
@@ -547,7 +562,7 @@ fn alerts_rows(ui: &mut egui::Ui, pal: &Palette, a: &mut settings::Alerts, therm
     if thermal {
         row(ui, pal, "Temperature above", |ui| {
             changed |= widgets::toggle(ui, &mut a.temperature_enabled, pal).changed();
-            changed |= ui.add(egui::DragValue::new(&mut a.temperature_seconds).range(1..=3600).prefix("for ").suffix(" s")).changed();
+            changed |= ui.add(egui::DragValue::new(&mut a.temperature_seconds).range(1..=3600).prefix(crate::i18n::t("for ")).suffix(crate::i18n::t(" s"))).changed();
             // Stored in °C; shown in the temperature unit.
             if fahrenheit {
                 let mut f = (a.temperature_above_c * 9.0 / 5.0 + 32.0).round();
@@ -565,7 +580,7 @@ fn alerts_rows(ui: &mut egui::Ui, pal: &Palette, a: &mut settings::Alerts, therm
         });
     }
     if let Some(e) = crate::alerts::failure() {
-        hint(ui, pal, &format!("No desktop notification could be shown: {e}"));
+        hint(ui, pal, &crate::i18n::tf("No desktop notification could be shown: {}", &[&e]));
     }
     changed
 }
@@ -589,8 +604,8 @@ const LOW_POWER_BATTERY: &str = "Turn on automatically on battery";
 const LOW_POWER_BATTERY_HINT: &str = "Low-power mode also comes on by itself while this computer runs on its battery, and goes off again on mains power.";
 
 /// The project's pages, opened only when a link is clicked.
-const REPO_URL: &str = "https://github.com/tekikaito/tmop";
-const ISSUES_URL: &str = "https://github.com/tekikaito/tmop/issues/new/choose";
+const REPO_URL: &str = "https://github.com/PT123123/tmop";
+const ISSUES_URL: &str = "https://github.com/PT123123/tmop/issues/new/choose";
 
 /// The release page of `version`.
 fn release_notes_url(version: &str) -> String {
@@ -604,7 +619,7 @@ fn about_links(ui: &mut egui::Ui, pal: &Palette) {
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(18.0, 6.0);
         for (label, url) in links {
-            let link = egui::Link::new(RichText::new(label).font(theme::ui(13.0)).color(pal.accent));
+            let link = egui::Link::new(RichText::new(crate::i18n::td(label).into_owned()).font(theme::ui(13.0)).color(pal.accent));
             if ui.add(link).on_hover_text(&url).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
@@ -615,14 +630,16 @@ fn about_links(ui: &mut egui::Ui, pal: &Palette) {
 
 /// A faint explanation under a group of rows.
 pub(super) fn hint(ui: &mut egui::Ui, pal: &Palette, text: &str) {
+    let text = crate::i18n::td(text);
     ui.add_space(4.0);
-    ui.label(RichText::new(text).font(theme::ui(12.0)).color(pal.text_faint));
+    ui.label(RichText::new(text.as_ref()).font(theme::ui(12.0)).color(pal.text_faint));
     ui.add_space(6.0);
 }
 
 /// A mono hint line (paths, counts).
 pub(super) fn note(ui: &mut egui::Ui, pal: &Palette, text: &str) {
-    ui.label(RichText::new(text).font(theme::mono(12.0)).color(pal.text_faint));
+    let text = crate::i18n::td(text);
+    ui.label(RichText::new(text.as_ref()).font(theme::mono(12.0)).color(pal.text_faint));
 }
 
 /// Index of the section whose card is at the top of the viewport (`top`); at the end of the
@@ -641,8 +658,9 @@ impl App {
         let pal = fd.pal;
         let caps = self.caps;
         let software_gl = self.software_gl;
-        let subtitle = format!("saved automatically \u{b7} {} \u{b7} {}", settings::default_path().display(), Page::Settings.shortcut());
-        let body = self.page_title(ui, &pal, "Settings", &subtitle);
+        let settings_path = settings::default_path().display().to_string();
+        let subtitle = crate::i18n::tf("saved automatically \u{b7} {} \u{b7} {}", &[&settings_path, &Page::Settings.shortcut()]);
+        let body = self.page_title(ui, &pal, crate::i18n::t("Settings"), &subtitle);
         let area = Rect::from_min_max(pos2(body.left() + 12.0, body.top() + 4.0), pos2(body.right(), body.bottom()));
         let nav = Rect::from_min_size(area.min, vec2(NAV_W, area.height()));
         let column = Rect::from_min_max(pos2(nav.right() + 20.0, area.top()), area.max);
@@ -686,9 +704,9 @@ impl App {
                             });
                             let mut mode = s.popout.mode.clone();
                             row(ui, &pal, "Popout", |ui| {
-                                egui::ComboBox::from_id_salt("popout-mode").width(200.0).selected_text(theme::button_text(popout_mode_label(&mode, &caps))).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt("popout-mode").width(200.0).selected_text(theme::button_text(crate::i18n::td(&popout_mode_label(&mode, &caps)).into_owned())).show_ui(ui, |ui| {
                                     for &m in popout_modes(&caps) {
-                                        if ui.selectable_value(&mut mode, m.to_string(), theme::button_text(title_case(m))).changed() {
+                                        if ui.selectable_value(&mut mode, m.to_string(), theme::button_text(crate::i18n::td(&title_case(m)).into_owned())).changed() {
                                             popout_change = Some(m);
                                         }
                                     }
@@ -720,9 +738,9 @@ impl App {
                             };
                             row_hint(ui, &pal, "High frequency visuals", hf_hint, |ui| {
                                 let on = s.appearance.high_frequency_visuals && !software_gl;
-                                let label = if on { format!("{} fps", s.appearance.frame_rate) } else { "Off".into() };
+                                let label = if on { format!("{} fps", s.appearance.frame_rate) } else { crate::i18n::t("Off").to_string() };
                                 ui.add_enabled_ui(!software_gl, |ui| egui::ComboBox::from_id_salt("hf").width(200.0).selected_text(theme::button_text(label)).show_ui(ui, |ui| {
-                                    if ui.selectable_label(!s.appearance.high_frequency_visuals, theme::button_text("Off")).clicked() {
+                                    if ui.selectable_label(!s.appearance.high_frequency_visuals, theme::button_text(crate::i18n::t("Off"))).clicked() {
                                         s.appearance.high_frequency_visuals = false;
                                         changed = true;
                                     }
@@ -751,9 +769,9 @@ impl App {
                             changed |= toggle_row(ui, &pal, &mut s.graphs.compressed_time, "Compress older history");
                             let history_hint = "How much history is kept. With Compress older history on, the live part on the right of the Performance and Docker graphs tracks the grid 1:1 and older time is compressed progressively; with it off the Performance graphs fit the whole history.";
                             row_hint(ui, &pal, "History multiplier", history_hint, |ui| {
-                                egui::ComboBox::from_id_salt("hist").width(200.0).selected_text(theme::button_text(format!("{}\u{d7} history", s.graphs.history_multiplier))).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt("hist").width(200.0).selected_text(theme::button_text(crate::i18n::tf("{}× history", &[&s.graphs.history_multiplier]))).show_ui(ui, |ui| {
                                     for m in [1u32, 3, 7, 15] {
-                                        changed |= ui.selectable_value(&mut s.graphs.history_multiplier, m, theme::button_text(format!("{m}\u{d7} history"))).changed();
+                                        changed |= ui.selectable_value(&mut s.graphs.history_multiplier, m, theme::button_text(crate::i18n::tf("{}× history", &[&m]))).changed();
                                     }
                                 });
                             });
@@ -766,11 +784,20 @@ impl App {
                             });
                         });
                         section(ui, &pal, &mut sections, SECTIONS[2], |ui| {
+                            row(ui, &pal, "Language", |ui| {
+                                let current = usize::from(!crate::i18n::is_chinese());
+                                if let Some(i) = widgets::segmented(ui, &["中文", "English"], current, &pal, false) {
+                                    let language = if i == 0 { crate::i18n::Language::Chinese } else { crate::i18n::Language::English };
+                                    crate::i18n::set_language(language);
+                                    s.general.application_language = language.setting_value().into();
+                                    changed = true;
+                                }
+                            });
                             row(ui, &pal, "Real-time update speed", |ui| {
                                 let cur = s.update_speed();
-                                egui::ComboBox::from_id_salt("speed").width(200.0).selected_text(theme::button_text(cur.label())).show_ui(ui, |ui| {
+                                egui::ComboBox::from_id_salt("speed").width(200.0).selected_text(theme::button_text(crate::i18n::td(cur.label()).into_owned())).show_ui(ui, |ui| {
                                     for sp in UpdateSpeed::ALL {
-                                        if ui.selectable_label(cur == sp, theme::button_text(sp.label())).clicked() {
+                                        if ui.selectable_label(cur == sp, theme::button_text(crate::i18n::td(sp.label()).into_owned())).clicked() {
                                             s.general.update_speed = sp.token().into();
                                             changed = true;
                                         }
@@ -795,7 +822,7 @@ impl App {
                             row(ui, &pal, "Highlight duration", |ui| {
                                 let active = HIGHLIGHT_SECS.iter().position(|v| *v == s.general.highlight_seconds).unwrap_or(1);
                                 ui.add_enabled_ui(s.general.highlight_processes, |ui| {
-                                    if let Some(i) = widgets::segmented(ui, &["1 s", "2 s", "5 s"], active, &pal, false) {
+                                    if let Some(i) = widgets::segmented(ui, &[crate::i18n::t("1 s"), crate::i18n::t("2 s"), crate::i18n::t("5 s")], active, &pal, false) {
                                         s.general.highlight_seconds = HIGHLIGHT_SECS[i];
                                         changed = true;
                                     }
@@ -823,7 +850,9 @@ impl App {
                         });
                         section(ui, &pal, &mut sections, SECTIONS[5], |ui| {
                             if caps.proc.efficiency {
-                                changed |= toggle_row(ui, &pal, &mut s.general.confirm_efficiency_mode, &format!("Ask before applying {}", crate::process::efficiency_word()));
+                                let word = crate::i18n::t(crate::process::efficiency_word());
+                                let label = crate::i18n::tf("Ask before applying {}", &[&word]);
+                                changed |= toggle_row(ui, &pal, &mut s.general.confirm_efficiency_mode, &label);
                             }
                             changed |= toggle_row(ui, &pal, &mut s.general.disk_space_suppress_stop_confirm, "Stop Disk Space scans without asking");
                             changed |= toggle_row(ui, &pal, &mut s.general.show_full_account_name, "Show full account name");
@@ -859,16 +888,20 @@ impl App {
                             });
                             ui.add_space(10.0);
                             ui.spacing_mut().item_spacing.y = 4.0;
-                            note(ui, &pal, &format!("{} skins \u{b7} {} palettes", self.catalog.skins.len(), self.palettes.palettes.len()));
-                            note(ui, &pal, &format!("Settings file: {}", settings::default_path().display()));
-                            note(ui, &pal, &format!("Skin folders: {}", skin::default_skin_dirs().iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("; ")));
-                            note(ui, &pal, &format!("Palettes: {}", self.palettes.dir.display()));
-                            note(ui, &pal, &format!("Recordings: {}", crate::pro::recorder::default_dir().display()));
+                            note(ui, &pal, &crate::i18n::tf("{} skins \u{b7} {} palettes", &[&self.catalog.skins.len(), &self.palettes.palettes.len()]));
+                            let settings_file = settings::default_path().display().to_string();
+                            note(ui, &pal, &crate::i18n::tf("Settings file: {}", &[&settings_file]));
+                            let skin_dirs = skin::default_skin_dirs().iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("; ");
+                            note(ui, &pal, &crate::i18n::tf("Skin folders: {}", &[&skin_dirs]));
+                            note(ui, &pal, &crate::i18n::tf("Palettes: {}", &[&self.palettes.dir.display().to_string()]));
+                            note(ui, &pal, &crate::i18n::tf("Recordings: {}", &[&crate::pro::recorder::default_dir().display().to_string()]));
                             for (p, e) in &self.catalog.errors {
-                                note(ui, &pal, &format!("Skin error: {}: {e}", p.display()));
+                                let path = p.display().to_string();
+                                note(ui, &pal, &crate::i18n::tf("Skin error: {}: {}", &[&path, e]));
                             }
                             for (p, e) in &self.palettes.errors {
-                                note(ui, &pal, &format!("Palette error: {}: {e}", p.display()));
+                                let path = p.display().to_string();
+                                note(ui, &pal, &crate::i18n::tf("Palette error: {}: {}", &[&path, e]));
                             }
                             ui.add_space(8.0);
                         });
@@ -878,10 +911,10 @@ impl App {
                             widgets::logo(p, pos2(r.left() + 20.0, r.center().y), 40.0, pal.accent);
                             let title = p.text(pos2(r.left() + 56.0, r.center().y - 17.0), Align2::LEFT_CENTER, format!("{} \u{2014} {}", crate::APP_NAME, crate::APP_LONG_NAME), theme::semibold(16.0), pal.text);
                             p.text(pos2(title.right() + 10.0, title.center().y), Align2::LEFT_CENTER, format!("{} \u{b7} {}", env!("CARGO_PKG_VERSION"), std::env::consts::ARCH), theme::mono(12.0), pal.text_faint);
-                            let text = "Free and open source \u{b7} GPL-3.0 \u{b7} sends no data \u{b7} fonts: Inter, JetBrains Mono, Michroma (SIL OFL)";
+                            let text = crate::i18n::t("Free and open source \u{b7} GPL-3.0 \u{b7} sends no data \u{b7} fonts: Inter, JetBrains Mono, Michroma (SIL OFL)");
                             widgets::text_fit(p, pos2(r.left() + 56.0, r.center().y + 10.0), Align2::LEFT_CENTER, text, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
                             if caps.pawnio {
-                                let notice = "PawnIO modules: LGPL-2.1-or-later, licence and source in assets/pawnio at github.com/tekikaito/tmop";
+                                let notice = crate::i18n::t("PawnIO modules: LGPL-2.1-or-later, licence and source in assets/pawnio at github.com/PT123123/tmop");
                                 widgets::text_fit(p, pos2(r.left() + 56.0, r.center().y + 26.0), Align2::LEFT_CENTER, notice, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
                             }
                             about_links(ui, &pal);
@@ -916,7 +949,8 @@ impl App {
                 ui.painter().rect_filled(r, 6.0, pal.hover);
             }
             let (font, color) = if on { (theme::semibold(13.0), pal.accent) } else { (theme::ui(13.0), if resp.hovered() { pal.text } else { pal.text_dim }) };
-            ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, name, font, color);
+            let name = crate::i18n::td(name);
+            ui.painter().text(pos2(r.left() + 12.0, r.center().y), Align2::LEFT_CENTER, name.as_ref(), font, color);
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 ui.data_mut(|d| {
                     d.insert_temp(nav_id.with("target"), i);
@@ -1003,7 +1037,7 @@ impl App {
                         pui.message = None;
                         self.status = format!("Exported {} to {}", p.name, path.display());
                     }
-                    Err(e) => pui.message = Some(format!("Export failed: {e}")),
+                    Err(e) => pui.message = Some(crate::i18n::tf("Export failed: {}", &[&e])),
                 }
             }
             None => match self.palettes.import(&path) {
@@ -1014,7 +1048,7 @@ impl App {
                     self.settings.appearance.theme = id;
                     self.settings_dirty = true;
                 }
-                Err(e) => pui.message = Some(format!("Import failed: {}: {e}", path.display())),
+                Err(e) => pui.message = Some(crate::i18n::tf("Import failed: {}: {}", &[&path.display().to_string(), &e])),
             },
         }
     }
@@ -1144,7 +1178,7 @@ mod tests {
 
     #[test]
     fn release_notes_url_names_the_version_tag() {
-        assert_eq!(release_notes_url("0.13.0"), "https://github.com/tekikaito/tmop/releases/tag/v0.13.0");
+        assert_eq!(release_notes_url("0.13.0"), "https://github.com/PT123123/tmop/releases/tag/v0.13.0");
     }
 
     /// The About links lay out and open nothing until clicked.

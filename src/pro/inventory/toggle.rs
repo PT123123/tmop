@@ -768,7 +768,7 @@ mod tests {
         }
         // SAFETY: getuid has no preconditions and cannot fail.
         let uid = unsafe { libc::getuid() };
-        let label = format!("com.tekikaito.tmop.ci-test-{}", std::process::id());
+        let label = format!("com.PT123123.tmop.ci-test-{}", std::process::id());
         let domain = format!("gui/{uid}");
         let state = || -> Result<Option<bool>, String> {
             let text = crate::platform::run_capture("launchctl", &["print-disabled", &domain], std::time::Duration::from_secs(10))?;

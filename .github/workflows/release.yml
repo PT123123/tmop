@@ -373,8 +373,8 @@ jobs:
             --generate-notes \
             --verify-tag
 
-      # The Homebrew cask (brew install tekikaito/tmop/tmop). Always written and checked; published
-      # to the tap repository tekikaito/homebrew-tmop only on a release and only when the secret
+      # The Homebrew cask (brew install PT123123/tmop/tmop). Always written and checked; published
+      # to the tap repository PT123123/homebrew-tmop only on a release and only when the secret
       # HOMEBREW_TAP_TOKEN (a token that may push to that repository) is set.
       - name: Homebrew cask
         env:
@@ -390,7 +390,7 @@ jobs:
             exit 0
           fi
           tap="$RUNNER_TEMP/tap"
-          git clone --depth 1 "https://x-access-token:$TAP_TOKEN@github.com/tekikaito/homebrew-tmop.git" "$tap"
+          git clone --depth 1 "https://x-access-token:$TAP_TOKEN@github.com/PT123123/homebrew-tmop.git" "$tap"
           mkdir -p "$tap/Casks"
           cp "$RUNNER_TEMP/tmop.rb" "$tap/Casks/tmop.rb"
           cd "$tap"
@@ -401,7 +401,7 @@ jobs:
           git commit -m "tmop ${TAG#v}"
           git push
 
-  # The Scoop manifest (bucket/tmop.json, `scoop bucket add tmop https://github.com/tekikaito/tmop`).
+  # The Scoop manifest (bucket/tmop.json, `scoop bucket add tmop https://github.com/PT123123/tmop`).
   # Runs only after a release was published (never on a dry run) and can never fail the release:
   # it is a separate job that nothing waits for, and a failure only marks this job (continue-on-error).
   # It commits to main with the workflow token; main has no branch protection. If that is ever

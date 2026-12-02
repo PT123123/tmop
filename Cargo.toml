@@ -1,11 +1,11 @@
 [package]
 name = "tmop"
-version = "0.23.0"
+version = "0.23.1"
 edition = "2021"
 description = "TMOP (Task Manager OverPowered): a skinnable system monitor for Windows, Linux and macOS in Rust, compatible with TMOG skins and settings"
 publish = false
 license = "GPL-3.0-only"
-repository = "https://github.com/tekikaito/tmop"
+repository = "https://github.com/PT123123/tmop"
 
 [lib]
 name = "tmop"

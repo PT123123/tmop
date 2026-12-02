@@ -266,11 +266,11 @@ impl Method {
     }
 }
 
-/// The repository the Scoop bucket and the Homebrew cask (`tekikaito/tmop`) install from.
-const SCOOP_REPO: &str = "tekikaito/tmop";
+/// The repository the Scoop bucket and the Homebrew cask (`PT123123/tmop`) install from.
+const SCOOP_REPO: &str = "PT123123/tmop";
 
-/// The repository the Homebrew cask (`tekikaito/tmop` tap) installs from.
-const HOMEBREW_REPO: &str = "tekikaito/tmop";
+/// The repository the Homebrew cask (`PT123123/tmop` tap) installs from.
+const HOMEBREW_REPO: &str = "PT123123/tmop";
 
 /// Splits a Windows or POSIX path into its components, without a `\\?\` prefix or empty parts.
 fn path_parts(p: &str) -> Vec<&str> {
@@ -462,7 +462,7 @@ mod tests {
 
     const SAMPLE: &str = r#"{
         "tag_name": "v0.8.0", "draft": false, "prerelease": false,
-        "html_url": "https://github.com/tekikaito/tmop/releases/tag/v0.8.0",
+        "html_url": "https://github.com/PT123123/tmop/releases/tag/v0.8.0",
         "body": "TMOP 0.8.0 adds things.\r\n\r\n## 🐞 New\r\n- **Update check** in *Settings*, see [the README](https://x.y/z).\r\n\r\n## Downloads\r\n| File | For |",
         "assets": [
             {"name": "TMOP-windows-x64.exe", "browser_download_url": "https://example/x64.exe"},
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn reads_a_release() {
-        let r = parse_release(SAMPLE, "tekikaito/tmop").unwrap();
+        let r = parse_release(SAMPLE, "PT123123/tmop").unwrap();
         assert_eq!((r.tag.as_str(), r.version.as_str()), ("v0.8.0", "0.8.0"));
         assert_eq!(r.asset_url("TMOP-windows-x64.exe"), Some("https://example/x64.exe"));
         assert_eq!(r.asset_url("TMOP-windows-arm64.exe"), None);
@@ -504,20 +504,20 @@ mod tests {
 
     #[test]
     fn notes_become_plain_text() {
-        let r = parse_release(SAMPLE, "tekikaito/tmop").unwrap();
+        let r = parse_release(SAMPLE, "PT123123/tmop").unwrap();
         assert_eq!(plain_notes(&r.notes), "TMOP 0.8.0 adds things.\n\nNew\n\u{2022} Update check in Settings, see the README.");
         assert_eq!(strip_inline("a [b] c [d](e) `f`"), "a [b] c d f");
     }
 
     #[test]
     fn update_commands() {
-        assert_eq!(Method::InPlace.command("tekikaito/tmop"), None);
-        assert_eq!(Method::Homebrew.command("tekikaito/tmop").as_deref(), Some("brew upgrade --cask tmop"));
-        assert_eq!(Method::InstallCommand.command("tekikaito/tmop").as_deref(), Some("curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh"));
+        assert_eq!(Method::InPlace.command("PT123123/tmop"), None);
+        assert_eq!(Method::Homebrew.command("PT123123/tmop").as_deref(), Some("brew upgrade --cask tmop"));
+        assert_eq!(Method::InstallCommand.command("PT123123/tmop").as_deref(), Some("curl -fsSL https://pt123123.github.io/tmop/install.sh | sh"));
         assert_eq!(Method::InstallCommand.command("Someone/tmop-fork").as_deref(), Some("curl -fsSL https://someone.github.io/tmop-fork/install.sh | sh"));
-        assert_eq!(method("tekikaito/tmop") == Method::InPlace, cfg!(windows));
+        assert_eq!(method("PT123123/tmop") == Method::InPlace, cfg!(windows));
         assert_ne!(method("someone/fork"), Method::Homebrew, "the cask only updates from its own repository");
-        assert_eq!(Method::Scoop.command("tekikaito/tmop").as_deref(), Some("scoop update tmop"));
+        assert_eq!(Method::Scoop.command("PT123123/tmop").as_deref(), Some("scoop update tmop"));
     }
 
     #[test]
@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn unix_methods() {
-        let r = "tekikaito/tmop";
+        let r = "PT123123/tmop";
         let home = Some("/home/me");
         let m = |exe: &str, appimage, cask| unix_method(r, exe, home, appimage, cask);
         // Canonicalisation happens in `method`, outside this function: a symlink such as
@@ -583,18 +583,18 @@ mod tests {
         // macOS
         assert_eq!(m("/Applications/TMOP.app/Contents/MacOS/tmop", false, true), Method::Homebrew);
         assert_eq!(m("/Applications/TMOP.app/Contents/MacOS/tmop", false, false), Method::InstallCommand);
-        assert_eq!(unix_method("someone/fork", "/x/tmop", home, false, true), Method::InstallCommand, "cask follows only tekikaito/tmop");
+        assert_eq!(unix_method("someone/fork", "/x/tmop", home, false, true), Method::InstallCommand, "cask follows only PT123123/tmop");
     }
 
     #[test]
     fn hints_of_packaged_installs() {
-        let r = "tekikaito/tmop";
+        let r = "PT123123/tmop";
         assert!(Method::Nix.hint_only() && Method::SystemPackage.hint_only());
         assert!(!Method::InstallCommand.hint_only() && !Method::InPlace.hint_only() && !Method::Homebrew.hint_only() && !Method::Scoop.hint_only());
         assert_eq!(Method::Nix.command(r), None);
         assert_eq!(Method::SystemPackage.command(r), None);
         let nix = Method::Nix.instructions(r);
-        assert!(nix.contains("nix flake update tmop") && nix.contains("nix run github:tekikaito/tmop --refresh"));
+        assert!(nix.contains("nix flake update tmop") && nix.contains("nix run github:PT123123/tmop --refresh"));
         let pkg = Method::SystemPackage.instructions(r);
         assert!(pkg.contains(".deb") && pkg.contains(".rpm") && pkg.contains("release page"));
         assert_eq!(Method::InstallCommand.instructions(r), "Installed with the install command? Run it again in a terminal to update. Otherwise download the new version from the release page.");
@@ -602,14 +602,14 @@ mod tests {
 
     #[test]
     fn update_repository_setting() {
-        assert!(valid_repo("tekikaito/tmop") && valid_repo("A-b_c.d/x.y-z_9"));
+        assert!(valid_repo("PT123123/tmop") && valid_repo("A-b_c.d/x.y-z_9"));
         for bad in ["", "tmop", "/tmop", "owner/", "a/b/c", "a b/c", "../x", "a/..", "https://github.com/a/b", "a/b?x"] {
             assert!(!valid_repo(bad), "{bad:?}");
         }
         assert_eq!(repo(""), RELEASE_REPO);
         assert_eq!(repo("  someone/fork "), "someone/fork");
         assert_eq!(repo("not a repo"), RELEASE_REPO, "an invalid entry falls back to the built-in repository");
-        assert_eq!(pages_url("Tekikaito/tmop"), "https://tekikaito.github.io/tmop/");
+        assert_eq!(pages_url("PT123123/tmop"), "https://pt123123.github.io/tmop/");
     }
 
     #[test]

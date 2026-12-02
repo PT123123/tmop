@@ -7,6 +7,7 @@ use super::theme::{self, lighten, mix, with_alpha, Palette};
 use crate::metrics::{Clock, Series};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, TextureId, Ui, Vec2};
 use eframe::egui::epaint::CornerRadiusF32;
+use std::borrow::Cow;
 use std::cell::Cell;
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,20 @@ pub fn text_wrapped(painter: &egui::Painter, pos: Pos2, s: &str, font: FontId, c
 
 pub fn text_width(painter: &egui::Painter, s: &str, font: FontId) -> f32 {
     painter.layout_no_wrap(s.to_string(), font, Color32::WHITE).size().x
+}
+
+/// [`egui::Painter::text`] with the UI text looked up in the Chinese dictionary first.
+/// Dynamic text (numbers, names, paths) has no entry and is drawn unchanged.
+pub trait PainterTextExt {
+    fn ttext(&self, pos: Pos2, anchor: Align2, text: impl ToString, font: FontId, color: Color32) -> Rect;
+}
+
+impl PainterTextExt for egui::Painter {
+    fn ttext(&self, pos: Pos2, anchor: Align2, text: impl ToString, font: FontId, color: Color32) -> Rect {
+        let text = text.to_string();
+        let shown = crate::i18n::td(&text);
+        self.text(pos, anchor, shown.as_ref(), font, color)
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -931,7 +946,7 @@ impl ButtonSize {
 
 /// Button builder: `Button::primary("Scan").size(ButtonSize::Hero).icon(Icon::Play).show(ui, &pal)`.
 pub struct Button<'a> {
-    label: &'a str,
+    label: Cow<'a, str>,
     kind: ButtonKind,
     size: ButtonSize,
     icon: Option<Icon>,
@@ -940,7 +955,7 @@ pub struct Button<'a> {
 
 impl<'a> Button<'a> {
     pub fn new(label: &'a str) -> Self {
-        Self { label, kind: ButtonKind::Secondary, size: ButtonSize::Toolbar, icon: None, min_width: 0.0 }
+        Self { label: crate::i18n::td(label), kind: ButtonKind::Secondary, size: ButtonSize::Toolbar, icon: None, min_width: 0.0 }
     }
     pub fn primary(label: &'a str) -> Self {
         Self::new(label).kind(ButtonKind::Primary)
@@ -1010,7 +1025,7 @@ impl<'a> Button<'a> {
             draw_icon(p, Rect::from_center_size(pos2(x + 7.0, rect.center().y), vec2(14.0, 14.0)), i, fg);
             x += 22.0;
         }
-        p.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, self.label, font, fg);
+        p.text(pos2(x, rect.center().y), Align2::LEFT_CENTER, self.label.as_ref(), font, fg);
         if enabled {
             resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         } else {
@@ -1549,6 +1564,9 @@ pub fn baseline(p: &egui::Painter, rect: Rect, y_frac: f32, color: Color32) {
 /// Text with `em` of letter-spacing (in multiples of the font size; negative values are
 /// ignored, egui cannot tighten). Returns the rect used.
 pub fn tracked_text(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, font: FontId, color: Color32, em: f32) -> Rect {
+    let text = crate::i18n::td(text);
+    let text = text.as_ref();
+    let em = tracking_em(text, em);
     let space = em.max(0.0) * font.size;
     if space < 0.05 {
         return p.text(pos, anchor, text, font, color);
@@ -1564,7 +1582,16 @@ pub fn tracked_text(p: &egui::Painter, pos: Pos2, anchor: Align2, text: &str, fo
 
 /// Width [`tracked_text`] draws `text` at.
 pub fn tracked_width(p: &egui::Painter, text: &str, font: FontId, em: f32) -> f32 {
+    let text = crate::i18n::td(text);
+    let text = text.as_ref();
+    let em = tracking_em(text, em);
     p.layout_job(tracked_job(text, font.clone(), Color32::WHITE, em.max(0.0) * font.size)).size().x
+}
+
+/// The letters of CJK text are full-width already, so the wide tracking used for Latin
+/// labels would read as gaps between characters.
+fn tracking_em(text: &str, em: f32) -> f32 {
+    if !text.is_ascii() { em.min(0.02) } else { em }
 }
 
 /// One unwrapped line of `text` with `space` px between its letters.
@@ -1576,12 +1603,15 @@ fn tracked_job(text: &str, font: FontId, color: Color32, space: f32) -> egui::te
 
 /// Width of a [`chip`] with `text` (and an icon).
 pub fn chip_width(p: &egui::Painter, text: &str, icon: bool) -> f32 {
-    text_width(p, text, theme::semibold(12.0)) + 16.0 + if icon { 16.0 } else { 0.0 }
+    let text = crate::i18n::td(text);
+    text_width(p, text.as_ref(), theme::semibold(12.0)) + 16.0 + if icon { 16.0 } else { 0.0 }
 }
 
 /// Status chip: a 22 px box washed with `color` holding `text` in Medium and an optional icon.
 /// `pos` is the left edge, vertically centred.
 pub fn chip(p: &egui::Painter, pos: Pos2, text: &str, color: Color32, icon: Option<Icon>) -> Rect {
+    let text = crate::i18n::td(text);
+    let text = text.as_ref();
     let rect = Rect::from_min_size(pos2(pos.x, pos.y - 11.0), vec2(chip_width(p, text, icon.is_some()), 22.0));
     p.rect_filled(rect, 4.0, with_alpha(color, 0.16));
     let mut x = rect.left() + 8.0;
@@ -1595,6 +1625,8 @@ pub fn chip(p: &egui::Painter, pos: Pos2, text: &str, color: Color32, icon: Opti
 
 /// Width of a [`badge`] with `text`.
 pub fn badge_width(p: &egui::Painter, text: &str) -> f32 {
+    let text = crate::i18n::td(text);
+    let text = text.as_ref();
     text_width(p, text, theme::ui(10.0)) + 0.06 * 10.0 * text.chars().count().saturating_sub(1) as f32 + 12.0
 }
 

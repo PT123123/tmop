@@ -68,8 +68,8 @@ impl ReplaceUi {
         self.pending_change = true;
         self.job.start(move || {
             taskmgr::set(on)
-                .map(|()| if on { "TMOP now opens in place of Windows Task Manager".to_string() } else { "Windows Task Manager is restored".to_string() })
-                .map_err(|e| format!("Task Manager setting not changed: {e}"))
+                .map(|()| if on { crate::i18n::t("TMOP now opens in place of Windows Task Manager").to_string() } else { crate::i18n::t("Windows Task Manager is restored").to_string() })
+                .map_err(|e| crate::i18n::tf("Task Manager setting not changed: {}", &[&e]))
         });
     }
 
@@ -83,8 +83,8 @@ impl ReplaceUi {
     fn start_clear_admin_flag(&mut self) {
         self.job.start(|| {
             taskmgr::clear_admin_flag()
-                .map(|()| "TMOP no longer runs as administrator, so Ctrl+Shift+Esc and the taskbar can open it".to_string())
-                .map_err(|e| format!("Run-as-administrator setting not removed: {e}"))
+                .map(|()| crate::i18n::t("TMOP no longer runs as administrator, so Ctrl+Shift+Esc and the taskbar can open it").to_string())
+                .map_err(|e| crate::i18n::tf("Run-as-administrator setting not removed: {}", &[&e]))
         });
     }
 }
@@ -134,7 +134,7 @@ impl App {
             return;
         }
         if let State::OtherTmop { path, exists: false } = &self.replace.state {
-            let text = format!("Ctrl+Shift+Esc is set to open TMOP at {}, which no longer exists, so no task manager opens.", path.display());
+            let text = crate::i18n::tf("Ctrl+Shift+Esc is set to open TMOP at {}, which no longer exists, so no task manager opens.", &[&path.display().to_string()]);
             self.missing_exe_banner(root, pal, text);
         } else if self.replace.admin_flag.is_some() {
             self.admin_flag_banner(root, pal);
@@ -152,7 +152,7 @@ impl App {
         egui::Panel::top("taskmgr-banner").resizable(false).frame(Self::banner_frame(pal)).show_separator_line(false).show(root, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-                ui.label(RichText::new(ADMIN_FLAG_TEXT).font(theme::ui(13.0)).color(pal.text));
+                ui.label(RichText::new(crate::i18n::t(ADMIN_FLAG_TEXT)).font(theme::ui(13.0)).color(pal.text));
                 ui.add_enabled_ui(!busy, |ui| fix = Button::new("Fix it").size(ButtonSize::Small).show(ui, pal).clicked());
                 dismiss = Button::ghost("Dismiss").size(ButtonSize::Small).show(ui, pal).clicked();
             });
@@ -207,17 +207,17 @@ impl App {
         ui.add_space(4.0);
         ui.spacing_mut().item_spacing.y = 4.0;
         if busy {
-            note(ui, pal, "Waiting for administrator permission\u{2026}");
+            note(ui, pal, crate::i18n::t("Waiting for administrator permission\u{2026}"));
         }
         match &self.replace.state {
-            State::Default if taskmgr::reverted(self.replace.turned_on, &self.replace.state) => note(ui, pal, taskmgr::BLOCKED_TEXT),
+            State::Default if taskmgr::reverted(self.replace.turned_on, &self.replace.state) => note(ui, pal, crate::i18n::t(taskmgr::BLOCKED_TEXT)),
             State::Default | State::Ours => {}
-            State::OtherTmop { path, exists: true } => note(ui, pal, &format!("Task Manager currently opens another copy of TMOP: {}", path.display())),
-            State::OtherTmop { path, exists: false } => note(ui, pal, &format!("Task Manager is set to open {}, which no longer exists.", path.display())),
-            State::Foreign(v) => note(ui, pal, &format!("Another program replaces Task Manager: {v}")),
+            State::OtherTmop { path, exists: true } => note(ui, pal, &crate::i18n::tf("Task Manager currently opens another copy of TMOP: {}", &[&path.display().to_string()])),
+            State::OtherTmop { path, exists: false } => note(ui, pal, &crate::i18n::tf("Task Manager is set to open {}, which no longer exists.", &[&path.display().to_string()])),
+            State::Foreign(v) => note(ui, pal, &crate::i18n::tf("Another program replaces Task Manager: {}", &[v])),
         }
         if self.replace.admin_flag.is_some() {
-            note(ui, pal, ADMIN_FLAG_TEXT);
+            note(ui, pal, crate::i18n::t(ADMIN_FLAG_TEXT));
             let mut fix = false;
             ui.add_space(4.0);
             ui.add_enabled_ui(!busy, |ui| fix = Button::new("Stop running TMOP as administrator").size(ButtonSize::Medium).show(ui, pal).clicked());
@@ -238,19 +238,21 @@ impl App {
 
     fn confirm_text(&self) -> String {
         let exe = taskmgr::this_exe().display().to_string();
-        let mut t = String::from(
+        let mut t = String::from(crate::i18n::t(
             "Ctrl+Shift+Esc, the taskbar menu and taskmgr.exe will open TMOP instead of Windows Task Manager, for every user on this PC. Windows will ask for administrator permission.",
-        );
-        t.push_str(&format!("\n\nThis copy is registered: {exe}\nBefore moving or deleting it, turn this off again (or run TMOP.exe --restore-taskmgr)."));
+        ));
+        t.push_str(&crate::i18n::tf("\n\nThis copy is registered: {}\nBefore moving or deleting it, turn this off again (or run TMOP.exe --restore-taskmgr).", &[&exe]));
         if taskmgr::this_exe_runs_as_admin() {
-            t.push_str("\n\nTMOP is set to run as administrator (Properties \u{2192} Compatibility). Windows cannot start such a program from Ctrl+Shift+Esc or the taskbar, so this setting is removed. You can still right-click TMOP and choose Run as administrator.");
+            t.push_str("\n\n");
+            t.push_str(crate::i18n::t("TMOP is set to run as administrator (Properties \u{2192} Compatibility). Windows cannot start such a program from Ctrl+Shift+Esc or the taskbar, so this setting is removed. You can still right-click TMOP and choose Run as administrator."));
         }
         if let Some(w) = taskmgr::location_warning() {
-            t.push_str(&format!("\n\n{w}"));
+            t.push_str("\n\n");
+            t.push_str(&w);
         }
         match &self.replace.state {
-            State::Foreign(v) => t.push_str(&format!("\n\nThis replaces the program that currently opens instead of Task Manager: {v}")),
-            State::OtherTmop { path, .. } => t.push_str(&format!("\n\nThis replaces the other TMOP copy at {}.", path.display())),
+            State::Foreign(v) => t.push_str(&crate::i18n::tf("\n\nThis replaces the program that currently opens instead of Task Manager: {}", &[v])),
+            State::OtherTmop { path, .. } => t.push_str(&crate::i18n::tf("\n\nThis replaces the other TMOP copy at {}.", &[&path.display().to_string()])),
             _ => {}
         }
         t

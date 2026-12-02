@@ -1,6 +1,6 @@
 # Installs or updates TMOP for the current user. Run it in PowerShell:
 #
-#   irm https://tekikaito.github.io/tmop/install.ps1 | iex
+#   irm https://pt123123.github.io/tmop/install.ps1 | iex
 #
 # It downloads the newest TMOP.exe for this PC's processor from GitHub, checks its SHA-256, puts it
 # in %LOCALAPPDATA%\Programs\TMOP, adds a Start menu entry and an entry in Settings > Apps (which
@@ -10,7 +10,7 @@
 
 function Install-TMOP {
     $ErrorActionPreference = 'Stop'
-    $repo = 'tekikaito/tmop'
+    $repo = 'PT123123/tmop'
     $dir = Join-Path $env:LOCALAPPDATA 'Programs\TMOP'
     $exe = Join-Path $dir 'TMOP.exe'
     $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'TMOP.lnk'
@@ -127,7 +127,7 @@ Write-Host 'TMOP is removed. Your settings stay in %LOCALAPPDATA%\TMOP; delete t
         DisplayName     = 'TMOP - Task Manager OverPowered'
         DisplayVersion  = $version
         DisplayIcon     = $exe
-        Publisher       = 'tekikaito'
+        Publisher       = 'PT123123'
         InstallLocation = $dir
         URLInfoAbout    = "https://github.com/$repo"
         UninstallString = $command

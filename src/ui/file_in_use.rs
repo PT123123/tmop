@@ -110,7 +110,7 @@ fn holder_rows<'a>(holders: &'a [Holder], ids: &[Option<(u32, i64)>], procs: &'a
 /// The faint line under the results: without root, Linux and macOS see only the user's own
 /// processes. Windows asks the system, which sees every process.
 fn scope_note(os: Os, elevated: bool) -> Option<&'static str> {
-    (os != Os::Windows && !elevated).then_some("Only your own processes are checked.")
+    (os != Os::Windows && !elevated).then_some(crate::i18n::t("Only your own processes are checked."))
 }
 
 /// The sentence for the result of a search.
@@ -148,7 +148,7 @@ impl App {
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    ui_state.error = Some("The check could not run.".into());
+                    ui_state.error = Some(crate::i18n::t("The check could not run.").into());
                     ui_state.job = None;
                 }
             }
@@ -187,7 +187,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let browse_w = 96.0;
-                let field = ui.add_enabled_ui(!busy, |ui| mono_input(ui, &mut ui_state.text, "Path of a file", (ui.available_width() - browse_w - 8.0).max(120.0), pal)).inner;
+                let field = ui.add_enabled_ui(!busy, |ui| mono_input(ui, &mut ui_state.text, crate::i18n::t("Path of a file"), (ui.available_width() - browse_w - 8.0).max(120.0), pal)).inner;
                 if ui_state.focus {
                     field.request_focus();
                     ui_state.focus = false;
@@ -205,11 +205,11 @@ impl App {
             }
             if busy {
                 ui.add_space(10.0);
-                ui.label(egui::RichText::new("Searching\u{2026}").font(theme::ui(13.0)).color(pal.text_faint));
+                ui.label(egui::RichText::new(crate::i18n::t("Searching\u{2026}")).font(theme::ui(13.0)).color(pal.text_faint));
             } else if let Some(f) = &ui_state.found {
                 ui.add_space(12.0);
                 let color = if f.result.is_err() { st.danger } else { pal.text };
-                ui.label(egui::RichText::new(summary(&f.path, &f.result)).font(theme::semibold(13.0)).color(color));
+                ui.label(egui::RichText::new(crate::i18n::prose(&summary(&f.path, &f.result))).font(theme::semibold(13.0)).color(color));
                 if let Ok(holders) = &f.result {
                     egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
                         for (i, r) in holder_rows(holders, &f.ids, &procs).iter().enumerate() {
@@ -228,7 +228,7 @@ impl App {
                                         }
                                     });
                                     if r.process.is_none() {
-                                        ui.label(egui::RichText::new("ended").font(theme::ui(12.0)).color(pal.text_faint));
+                                        ui.label(egui::RichText::new(crate::i18n::t("ended")).font(theme::ui(12.0)).color(pal.text_faint));
                                     }
                                 });
                             });
@@ -236,7 +236,7 @@ impl App {
                     });
                     if let Some(note) = scope_note(platform::OS, elevated) {
                         ui.add_space(8.0);
-                        ui.label(egui::RichText::new(note).font(theme::ui(12.0)).color(pal.text_faint));
+                        ui.label(egui::RichText::new(crate::i18n::t(note)).font(theme::ui(12.0)).color(pal.text_faint));
                     }
                 }
             }
@@ -253,7 +253,7 @@ impl App {
             }
         }
         if browse {
-            let d = kit::FileDialog { save: false, title: "Browse".into(), filter: ("All files".into(), "*".into()), file_name: String::new(), owner: ui_state.owner };
+            let d = kit::FileDialog { save: false, title: crate::i18n::t("Browse").into(), filter: (crate::i18n::t("All files").into(), "*".into()), file_name: String::new(), owner: ui_state.owner };
             ui_state.browse = Some(kit::file_dialog(d));
         }
         match answer {
@@ -280,7 +280,7 @@ impl App {
                     });
                     match spawned {
                         Ok(_) => ui_state.job = Some(rx),
-                        Err(_) => ui_state.error = Some("The check could not start.".into()),
+                        Err(_) => ui_state.error = Some(crate::i18n::t("The check could not start.").into()),
                     }
                 }
             }
@@ -300,7 +300,7 @@ impl App {
                     self.page = Page::Processes;
                     self.file_in_use.close();
                 }
-                None => self.status = "That process has already ended.".into(),
+                None => self.status = crate::i18n::t("That process has already ended.").into(),
             }
         }
     }

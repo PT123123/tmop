@@ -9,6 +9,9 @@ pub const INTER: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
 pub const INTER_MEDIUM: &[u8] = include_bytes!("../../assets/fonts/Inter-Medium.ttf");
 pub const JBMONO: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf");
 pub const JBMONO_MEDIUM: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMono-Medium.ttf");
+/// Noto Sans CJK SC, subset to the GB2312 characters and the interface's own text: a full
+/// CJK font is 16–20 MB that would stay in memory for the life of the app.
+pub const NOTO_SANS_SC: &[u8] = include_bytes!("../../assets/fonts/NotoSansSC-Regular.otf");
 
 /// Named font families registered by [`install_fonts`].
 pub const F_UI: &str = "ui";
@@ -64,7 +67,14 @@ pub fn font_definitions(display: Option<crate::fonts::FontFile>) -> FontDefiniti
         None => FontData::from_static(INTER_LIGHT),
     };
     defs.font_data.insert(F_DISPLAY.into(), Arc::new(display));
-    for (name, bytes) in [("inter-light", INTER_LIGHT), ("inter", INTER), ("inter-medium", INTER_MEDIUM), ("jbmono", JBMONO), ("jbmono-medium", JBMONO_MEDIUM)] {
+    for (name, bytes) in [
+        ("inter-light", INTER_LIGHT),
+        ("inter", INTER),
+        ("inter-medium", INTER_MEDIUM),
+        ("jbmono", JBMONO),
+        ("jbmono-medium", JBMONO_MEDIUM),
+        ("cjk", NOTO_SANS_SC),
+    ] {
         defs.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
     }
     let default_prop = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
@@ -74,14 +84,18 @@ pub fn font_definitions(display: Option<crate::fonts::FontFile>) -> FontDefiniti
         v.extend(rest.iter().cloned());
         v
     };
-    let ui_fam = fam("inter", &default_prop);
+    // CJK text falls back to the embedded subset in every family: egui only walks the chain
+    // of the family a text asks for.
+    let mut ui_fam = fam("inter", &default_prop);
+    ui_fam.push("cjk".into());
     defs.families.insert(FontFamily::Proportional, ui_fam.clone());
     defs.families.insert(FontFamily::Name(F_UI.into()), ui_fam.clone());
     defs.families.insert(FontFamily::Name(F_UI_LIGHT.into()), fam("inter-light", &ui_fam));
     defs.families.insert(FontFamily::Name(F_UI_BOLD.into()), fam("inter-medium", &ui_fam));
     defs.families.insert(FontFamily::Name(F_UI_SEMIBOLD.into()), fam("inter-medium", &ui_fam));
     defs.families.insert(FontFamily::Name(F_DISPLAY.into()), fam(F_DISPLAY, &ui_fam));
-    let mono_fam = fam("jbmono", &default_mono);
+    let mut mono_fam = fam("jbmono", &default_mono);
+    mono_fam.push("cjk".into());
     defs.families.insert(FontFamily::Monospace, mono_fam.clone());
     defs.families.insert(FontFamily::Name(F_MONO.into()), mono_fam.clone());
     defs.families.insert(FontFamily::Name(F_MONO_MEDIUM.into()), fam("jbmono-medium", &mono_fam));

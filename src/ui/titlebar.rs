@@ -109,7 +109,7 @@ pub fn window_buttons(ui: &mut egui::Ui, right: f32, cy: f32, pal: &Palette) -> 
             WindowButton::Maximize => "Maximize",
             WindowButton::Close => "Close",
         };
-        if resp.on_hover_text(tip).clicked() {
+        if resp.on_hover_text(crate::i18n::t(tip)).clicked() {
             ui.ctx().send_viewport_cmd(match kind {
                 WindowButton::Minimize => ViewportCommand::Minimized(true),
                 WindowButton::Maximize => ViewportCommand::Maximized(!maximized),

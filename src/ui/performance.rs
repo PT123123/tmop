@@ -6,12 +6,14 @@ use super::disk_drives::{self, disk_menu, drive_subtitle};
 use super::gpu_activity::{adapter_title, gpu_menu, GpuMenu};
 use super::health::{app_groups, cpu_text, AppGroup};
 use super::table::TableState;
+use super::cores;
 use super::hardware::{self, Exploded};
 use super::kit;
-use super::theme::{self, lighten, mix, with_alpha, Palette};
-use super::widgets::{self, draw_graph, Button, ButtonSize, Graph, GraphLine, Icon};
+use super::theme::{self, lighten, with_alpha, Palette};
+use super::widgets::{self, draw_graph, Button, ButtonSize, Graph, GraphLine, Icon, PainterTextExt as _};
 use super::{App, Device, FrameData};
 use crate::docker::model::{Container, EngineStatus};
+use crate::i18n::{t, td, tf};
 use crate::metrics::{Clock, DiskDrive, History, SampleStamps, GpuAdapter, GpuTempKind, Series, SOURCES};
 use crate::process::{format_bytes, format_rate};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Shape, Stroke};
@@ -346,7 +348,7 @@ impl App {
                 lines: vec![(&fd.hist.thermal, c, (0.0, THERMAL_MAX_C))],
                 dashed_second: false,
             },
-            Device::Docker => DevView { value: format!("{} running", self.docker.ui.snap.totals.running), lines: vec![(&self.perf_docker.totals_cpu, c, (0.0, 100.0))], dashed_second: false },
+            Device::Docker => DevView { value: tf("{} running", &[&self.docker.ui.snap.totals.running]), lines: vec![(&self.perf_docker.totals_cpu, c, (0.0, 100.0))], dashed_second: false },
         }
     }
 
@@ -458,8 +460,8 @@ impl App {
             }
             y += card_h + 6.0;
         }
-        let span = span_text(widgets::spark_secs(list.width() - 24.0, &fd.hist.cpu, fd.hist.sample_clock(), self.interval()));
-        p.text(pos2(list.left() + 2.0, y + 2.0), Align2::LEFT_TOP, format!("previews: last {span}"), theme::mono(11.0), pal.text_faint);
+        let span = span_display(widgets::spark_secs(list.width() - 24.0, &fd.hist.cpu, fd.hist.sample_clock(), self.interval()));
+        p.ttext(pos2(list.left() + 2.0, y + 2.0), Align2::LEFT_TOP, tf("previews: last {}", &[&span]), theme::mono(11.0), pal.text_faint);
         let button = Rect::from_min_size(pos2(list.left(), y + 18.0), vec2(120.0, 28.0));
         if kit::row_ui(ui, button, |ui| Button::ghost("Refresh").size(ButtonSize::Compact).icon(Icon::Refresh).show(ui, &pal).clicked()) {
             *act = Some(Act::Refresh);
@@ -488,11 +490,15 @@ impl App {
                 let name = if s.cpu.name.is_empty() { "CPU".to_string() } else { s.cpu.name.clone() };
                 let threads = det.logical.max(s.cpu.logical_count);
                 let sub = match (det.cores, s.cpu.base_mhz) {
-                    (0, _) => format!("{threads} logical processors"),
-                    (c, Some(b)) => format!("{c} cores \u{b7} {threads} threads \u{b7} base {:.2} GHz", b as f32 / 1000.0),
-                    (c, None) => format!("{c} cores \u{b7} {threads} threads"),
+                    (0, _) => tf("{} logical processors", &[&threads]),
+                    (c, Some(b)) => {
+                        let base = format!("{:.2}", b as f32 / 1000.0);
+                        tf("{} cores \u{b7} {} threads \u{b7} base {} GHz", &[&c, &threads, &base])
+                    }
+                    (c, None) => tf("{} cores \u{b7} {} threads", &[&c, &threads]),
                 };
-                let hd = Head { title: &name, sub, value: (format!("{:.0}", fd.smooth.cpu), "%".into()), side: format!("{:.0}% kernel", s.cpu.kernel_pct) };
+                let kernel = format!("{:.0}", s.cpu.kernel_pct);
+                let hd = Head { title: &name, sub, value: (format!("{:.0}", fd.smooth.cpu), "%".into()), side: tf("{}% kernel", &[&kernel]) };
                 cy += head(&p, &pal, ix, cy, iw, &hd) + 10.0;
                 let accent = pal.accent;
                 let lines = [PlotLine::new(&fd.hist.cpu, accent, (0.0, 100.0)), PlotLine::new(&fd.hist.kernel, pal.text_faint, (0.0, 100.0)).dashed(pal.text_faint)];
@@ -504,9 +510,10 @@ impl App {
                     let l3 = if det.l3 > 0 { format!(" \u{b7} L3 {}", format_bytes(det.l3 as f64)) } else { String::new() };
                     let die = format!("{}C / {}T{ghz}{l3}", det.cores, threads);
                     let ghz_of = |m: Option<u32>| m.map(|m| format!("{:.2} GHz", m as f32 / 1000.0)).unwrap_or_else(|| "\u{2014}".to_string());
-                    let substrate = format!("base {} \u{b7} boost {}", ghz_of(s.cpu.base_mhz), ghz_of(s.cpu.boost_mhz));
-                    let socket = format!("{} socket{}", det.sockets.max(1), if det.sockets.max(1) == 1 { "" } else { "s" });
-                    figure_at(&p, &pal, Exploded::Cpu, ix + gw, cy, 200.0, &[("Temperature", temp), ("Cores", die), ("Clock speed", substrate), ("Sockets", socket)]);
+                    let substrate = tf("base {} \u{b7} boost {}", &[&ghz_of(s.cpu.base_mhz), &ghz_of(s.cpu.boost_mhz)]);
+                    let sockets = det.sockets.max(1);
+                    let socket = if sockets == 1 { tf("{} socket", &[&sockets]) } else { tf("{} sockets", &[&sockets]) };
+                    figure_at(&p, &pal, Exploded::Cpu, ix + gw, cy, 200.0, &[(t("Temperature"), temp), (t("Cores"), die), (t("Clock speed"), substrate), (t("Sockets"), socket)]);
                 }
                 cy += ph + 10.0;
                 legend_row(&p, &pal, ix + 36.0, cy + 12.0, &[("Total", accent, false), ("Kernel time", pal.text_faint, true)], hover.as_deref(), ix + gw);
@@ -515,7 +522,7 @@ impl App {
             Device::Memory => {
                 let used = s.memory.total.saturating_sub(s.memory.available);
                 let c = fd.metric("memory");
-                let hd = Head { title: "Memory", sub: format!("{} total physical memory", format_bytes(s.memory.total as f64)), value: (format!("{:.0}", fd.smooth.memory), "%".into()), side: bytes_pair(used, s.memory.total) };
+                let hd = Head { title: "Memory", sub: tf("{} total physical memory", &[&format_bytes(s.memory.total as f64)]), value: (format!("{:.0}", fd.smooth.memory), "%".into()), side: bytes_pair(used, s.memory.total) };
                 cy += head(&p, &pal, ix, cy, iw, &hd) + 10.0;
                 let lines = [PlotLine::new(&fd.hist.memory, c, (0.0, 100.0))];
                 let readout = |age: usize| format!("{} \u{b7} {:.0}% \u{b7} {}", pc.ago(age), at(&fd.hist.memory, age), format_bytes(at(&fd.hist.memory_bytes, age) as f64));
@@ -523,7 +530,7 @@ impl App {
                 if figure {
                     let m = &s.memory;
                     let pair = |a: u64, b: u64| format!("{} / {}", format_bytes(a as f64), format_bytes(b as f64));
-                    let labels = [("In use", pair(used, m.total)), ("Usage", format!("{:.0}%", m.used_pct)), ("Cached", format_bytes(m.cached as f64)), ("Committed", dash_or(m.commit_used.zip(m.commit_limit).map(|(u, l)| pair(u, l))))];
+                    let labels = [(t("In use"), pair(used, m.total)), (t("Usage"), format!("{:.0}%", m.used_pct)), (t("Cached"), format_bytes(m.cached as f64)), (t("Committed"), dash_or(m.commit_used.zip(m.commit_limit).map(|(u, l)| pair(u, l))))];
                     figure_at(&p, &pal, Exploded::Memory, ix + gw, cy, 200.0, &labels);
                 }
                 cy += ph + 10.0;
@@ -535,9 +542,9 @@ impl App {
                 let bar = Rect::from_min_size(pos2(ix, cy + 6.0), vec2(iw, 14.0));
                 widgets::share_bar(&p, bar, &[(used as f32, c), (cached as f32, with_alpha(c, 0.45)), (free as f32, with_alpha(pal.text, 0.12))], 2.0);
                 let parts = [
-                    (format!("In use {}", format_bytes(used as f64)), c),
-                    (format!("Cached {}", format_bytes(cached as f64)), with_alpha(c, 0.45)),
-                    (format!("Free {}", format_bytes(free as f64)), with_alpha(pal.text, 0.25)),
+                    (tf("In use {}", &[&format_bytes(used as f64)]), c),
+                    (tf("Cached {}", &[&format_bytes(cached as f64)]), with_alpha(c, 0.45)),
+                    (tf("Free {}", &[&format_bytes(free as f64)]), with_alpha(pal.text, 0.25)),
                 ];
                 let items: Vec<(&str, Color32)> = parts.iter().map(|(t, c)| (t.as_str(), *c)).collect();
                 widgets::legend(&p, pos2(ix, bar.bottom() + 16.0), &items, theme::ui(12.0));
@@ -555,7 +562,7 @@ impl App {
                     facts.push((swap.to_string(), format_bytes(total as f64)));
                 }
                 if let Some(used) = s.memory.swap_used {
-                    facts.push((format!("{swap} in use"), format_bytes(used as f64)));
+                    facts.push((tf("{} in use", &[&swap]), format_bytes(used as f64)));
                 }
                 cy += dl(&p, &pal, ix, cy, iw, &facts);
             }
@@ -605,13 +612,13 @@ impl App {
                     let top = engines.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(e, v)| format!("{e} \u{b7} {v:.0}%"));
                     // The temperature where one GPU reports it, else the engine count as before.
                     let last = match gpu_temp.clone() {
-                        Some(t) => ("Temperature", t),
-                        None => ("Engines", on(format!("{} reported", engines.len()))),
+                        Some(temp) => (t("Temperature"), temp),
+                        None => (t("Engines"), on(tf("{} reported", &[&engines.len()]))),
                     };
                     let labels = [
-                        ("Utilization", on(format!("{util:.0}%"))),
-                        ("Busiest engine", dash_or(top.filter(|_| g.available))),
-                        ("Dedicated memory", dash_or(gpu_memory(dedicated, ded_total).filter(|_| g.available))),
+                        (t("Utilization"), on(format!("{util:.0}%"))),
+                        (t("Busiest engine"), dash_or(top.filter(|_| g.available))),
+                        (t("Dedicated memory"), dash_or(gpu_memory_text(dedicated, ded_total).filter(|_| g.available))),
                         last,
                     ];
                     figure_at(&p, &pal, Exploded::Gpu, ix + gw, cy, 200.0, &labels);
@@ -620,7 +627,7 @@ impl App {
                 legend_row(&p, &pal, ix + 36.0, cy + 12.0, &[("Utilization", c, false)], hover.as_deref(), ix + gw);
                 cy += 30.0;
                 if !s.gpu.available {
-                    p.text(pos2(ix, cy), Align2::LEFT_TOP, SOURCES.no_gpu, theme::ui(12.0), theme::status(&pal).warn);
+                    p.ttext(pos2(ix, cy), Align2::LEFT_TOP, SOURCES.no_gpu, theme::ui(12.0), theme::status(&pal).warn);
                     cy += 22.0;
                 } else if let Some(note) = s.gpu.note.as_deref().filter(|_| one.is_none_or(|(_, a)| a.partial)) {
                     // The one place that says what the figures leave out.
@@ -632,9 +639,9 @@ impl App {
                     p.text(pos2(ix + iw, cy + 8.0), Align2::RIGHT_CENTER, format!("{v:.0}%"), theme::mono(12.0), pal.text_table());
                     cy += 24.0;
                 }
-                let mut facts = vec![("Utilization".to_string(), format!("{util:.1}%")), ("Dedicated memory".to_string(), dash_or(gpu_memory(dedicated, ded_total)))];
+                let mut facts = vec![("Utilization".to_string(), format!("{util:.1}%")), ("Dedicated memory".to_string(), dash_or(gpu_memory_text(dedicated, ded_total)))];
                 // Only where the system reports it (Windows, amdgpu): a dash would read as "none".
-                if let Some(text) = gpu_memory(shared.0, shared.1) {
+                if let Some(text) = gpu_memory_text(shared.0, shared.1) {
                     facts.push(("Shared memory".to_string(), text));
                 }
                 if self.caps.gpu_engines {
@@ -642,11 +649,11 @@ impl App {
                 }
                 // Each temperature a source reports, named by what it measures and where it came
                 // from; with several GPUs grouped, by GPU too. None reported: no row.
-                facts.extend(gpu_temp_facts(&shown, one.is_none() && shown.len() > 1, |t| self.temp(t)));
+                facts.extend(gpu_temp_facts(&shown, one.is_none() && shown.len() > 1, |t| self.temp(t)).into_iter().map(|(k, v)| (temp_fact_label(k), v)));
                 cy += dl(&p, &pal, ix, cy + 4.0, iw, &facts) + 4.0;
                 if let Some((_, a)) = one {
                     let sensors = vec![
-                        ("Power".to_string(), dash_or(a.power_w.map(|w| format!("{w:.0} W")))),
+                        ("Power draw".to_string(), dash_or(a.power_w.map(|w| format!("{w:.0} W")))),
                         ("Clock".to_string(), dash_or(a.clock_mhz.map(|m| format!("{m} MHz")))),
                     ];
                     cy += dl(&p, &pal, ix, cy + 12.0, iw, &sensors) + 12.0;
@@ -683,10 +690,10 @@ impl App {
                 let (ph, hover) = plot(ui, &pc, "disk", ix, cy, gw, 150.0, 36.0, &percent_labels(), &lines, &readout);
                 if figure {
                     let which = match one {
-                        Some((d, _)) => ("Disk", d.name.clone()),
-                        None => ("Disks", "all physical disks".to_string()),
+                        Some((d, _)) => (t("Disk"), d.name.clone()),
+                        None => (t("Disks"), t("all physical disks").to_string()),
                     };
-                    let labels = [which, ("Read", format_rate(read_bps)), ("Write", format_rate(write_bps)), ("Active time", format!("{active:.1}%"))];
+                    let labels = [which, (t("Read"), format_rate(read_bps)), (t("Write"), format_rate(write_bps)), (t("Active time"), format!("{active:.1}%"))];
                     figure_at(&p, &pal, Exploded::Disk, ix + gw, cy, 194.0, &labels);
                 }
                 cy += ph + 10.0;
@@ -717,7 +724,13 @@ impl App {
             Device::Network => {
                 let c = fd.metric("network");
                 let (num, unit) = if s.net_known() { split_unit(&format_rate(s.network.rx_bps + s.network.tx_bps)) } else { ("\u{2014}".to_string(), String::new()) };
-                let hd = Head { title: "Network", sub: SOURCES.network.into(), value: (num, unit), side: if s.network.link_bps > 0.0 { format!("{:.2}% of link", s.network.utilization_pct) } else { String::new() } };
+                let side = if s.network.link_bps > 0.0 {
+                    let pct = format!("{:.2}", s.network.utilization_pct);
+                    tf("{}% of link", &[&pct])
+                } else {
+                    String::new()
+                };
+                let hd = Head { title: "Network", sub: SOURCES.network.into(), value: (num, unit), side };
                 cy += head(&p, &pal, ix, cy, iw, &hd) + 10.0;
                 let m = widgets::eased(ui.ctx(), "perf-net-rate", fd.hist.net_rx.max().max(fd.hist.net_tx.max()).max(100.0 * 1024.0));
                 let lines = [PlotLine::new(&fd.hist.net_rx, c, (0.0, m)), PlotLine::new(&fd.hist.net_tx, c, (0.0, m)).dashed(c)];
@@ -725,8 +738,8 @@ impl App {
                 let (ph, hover) = plot(ui, &pc, "network", ix, cy, gw, 200.0, 64.0, &rate_labels(m), &lines, &readout);
                 if figure {
                     let n = &s.network;
-                    let link = link_speed_text(n.link_bps);
-                    let labels = [("Receive", format!("\u{2193} {}", format_rate(n.rx_bps))), ("Send", format!("\u{2191} {}", format_rate(n.tx_bps))), ("Utilization", link_use_text(n.link_bps, n.utilization_pct)), ("Link speed", link)];
+                    let link = link_speed_display(n.link_bps);
+                    let labels = [(t("Receive"), format!("\u{2193} {}", format_rate(n.rx_bps))), (t("Send"), format!("\u{2191} {}", format_rate(n.tx_bps))), (t("Utilization"), link_use_display(n.link_bps, n.utilization_pct)), (t("Link speed"), link)];
                     figure_at(&p, &pal, Exploded::Network, ix + gw, cy, 200.0, &labels);
                 }
                 cy += ph + 10.0;
@@ -735,8 +748,8 @@ impl App {
                 let facts = vec![
                     ("Receive".to_string(), format_rate(s.network.rx_bps)),
                     ("Send".to_string(), format_rate(s.network.tx_bps)),
-                    ("Link speed".to_string(), link_speed_text(s.network.link_bps)),
-                    ("Utilization".to_string(), link_use_text(s.network.link_bps, s.network.utilization_pct)),
+                    ("Link speed".to_string(), link_speed_display(s.network.link_bps)),
+                    ("Utilization".to_string(), link_use_display(s.network.link_bps, s.network.utilization_pct)),
                 ];
                 cy += dl(&p, &pal, ix, cy, iw, &facts);
             }
@@ -749,21 +762,24 @@ impl App {
                 };
                 // Which reading the headline is: "GPU · WDDM", "CPU · PawnIO", "TZ00 · ACPI zone".
                 let hottest = s.thermal.hottest();
-                let side = hottest.as_ref().map(|h| format!("{} \u{b7} {}", h.what, h.source)).unwrap_or_default();
+                let side = hottest.as_ref().map(|h| format!("{} \u{b7} {}", h.what, td(&h.source))).unwrap_or_default();
                 let hd = Head { title: "Thermals", sub: src, value, side };
                 cy += head(&p, &pal, ix, cy, iw, &hd) + 10.0;
                 let lines = [PlotLine::new(&fd.hist.thermal, c, (0.0, THERMAL_MAX_C))];
-                let readout = |age: usize| format!("{} \u{b7} {}", pc.ago(age), temp_or_none(at(&fd.hist.thermal, age), |t| self.temp(t)));
+                let readout = |age: usize| format!("{} \u{b7} {}", pc.ago(age), temp_readout(at(&fd.hist.thermal, age), |t| self.temp(t)));
                 let labels = thermal_axis_labels(self.settings.fahrenheit());
                 let (ph, hover) = plot(ui, &pc, "thermal", ix, cy, gw, 200.0, 36.0, &labels, &lines, &readout);
                 if figure {
                     let th = &s.thermal;
                     let zones = th.zones.len();
                     let labels = [
-                        ("Hottest now", dash_or(hottest.as_ref().map(|h| format!("{} {}", h.what, self.temp(h.c))))),
-                        ("Peak since start", dash_or(self.perf.thermal_peak.as_ref().map(|(t, at)| format!("{} at {at}", self.temp(*t))))),
-                        ("CPU", dash_or(th.cpu.as_ref().map(|(l, c)| format!("{l} {}", self.temp(*c))))),
-                        ("Zones", dash_or((zones > 0).then(|| format!("{zones} thermal zone{}", if zones == 1 { "" } else { "s" })))),
+                        (t("Hottest now"), dash_or(hottest.as_ref().map(|h| format!("{} {}", h.what, self.temp(h.c))))),
+                        (t("Peak since start"), dash_or(self.perf.thermal_peak.as_ref().map(|(peak, at)| {
+                            let temp = self.temp(*peak);
+                            tf("{} at {}", &[&temp, at])
+                        }))),
+                        (t("CPU"), dash_or(th.cpu.as_ref().map(|(l, c)| format!("{l} {}", self.temp(*c))))),
+                        (t("Zones"), dash_or((zones > 0).then(|| if zones == 1 { tf("{} thermal zone", &[&zones]) } else { tf("{} thermal zones", &[&zones]) }))),
                     ];
                     figure_at(&p, &pal, Exploded::Thermal, ix + gw, cy, 200.0, &labels);
                 }
@@ -772,25 +788,28 @@ impl App {
                 cy += 30.0;
                 if s.thermal.max_c().is_none() && s.thermal.gpu.is_empty() {
                     // Wraps inside the card (the hint is long); more than three lines end in an ellipsis.
-                    let hint = format!("No temperature source available. {}.", SOURCES.thermal_hint);
+                    let hint_source = t(SOURCES.thermal_hint).to_string();
+                    let hint = tf("No temperature source available. {}.", &[&hint_source]);
                     cy += widgets::text_wrapped(&p, pos2(ix, cy), &hint, theme::ui(12.0), theme::status(&pal).warn, iw, 3).height() + 8.0;
                 } else {
                     let mut facts: Vec<(String, String)> = s.thermal.cpu.iter().map(|(l, c)| (l.clone(), self.temp(*c))).collect();
                     // Every GPU reading is listed; only the GPU's own (not hot spot or memory)
                     // counts toward the hottest figure above.
-                    facts.extend(s.thermal.gpu.iter().map(|g| (g.label.clone(), self.temp(g.c))));
+                    facts.extend(s.thermal.gpu.iter().map(|g| (thermal_gpu_label(g), self.temp(g.c))));
                     facts.extend(s.thermal.zones.iter().map(|(z, c)| (z.clone(), self.temp(*c))));
                     cy += dl(&p, &pal, ix, cy, iw, &facts);
                 }
             }
             Device::Docker => {
-                let t = self.docker.ui.snap.totals;
+                let tot = self.docker.ui.snap.totals;
                 let c = fd.metric("docker");
                 let mem_c = fd.metric("memory");
                 let snap = &self.docker.ui.snap;
                 let host = if snap.active.is_empty() { "N/A".to_string() } else { snap.active.clone() };
                 let engine = snap.info.as_ref().map(|i| i.server_version.clone()).filter(|v| !v.is_empty()).unwrap_or_else(|| "N/A".into());
-                let hd = Head { title: "Docker", sub: format!("Host {host} \u{b7} Engine {engine}"), value: (format!("{:.1}", t.cpu_pct), "% CPU".into()), side: format!("{} / {} running", t.running, t.containers) };
+                let host_text = td(&host).into_owned();
+                let engine_text = td(&engine).into_owned();
+                let hd = Head { title: "Docker", sub: tf("Host {} \u{b7} Engine {}", &[&host_text, &engine_text]), value: (format!("{:.1}", tot.cpu_pct), "% CPU".into()), side: tf("{} / {} running", &[&tot.running, &tot.containers]) };
                 cy += head(&p, &pal, ix, cy, iw, &hd) + 10.0;
                 let mem_max = snap.info.as_ref().map(|i| i.mem_total as f32).filter(|m| *m > 0.0).unwrap_or(self.perf_docker.totals_mem.max()).max(1.0);
                 let lines = [PlotLine::new(&self.perf_docker.totals_cpu, c, (0.0, 100.0)), PlotLine::new(&self.perf_docker.totals_mem, mem_c, (0.0, mem_max))];
@@ -801,25 +820,25 @@ impl App {
                 if figure {
                     let known = |v: &str| dash_or((v != "N/A").then(|| v.to_string()));
                     let labels = [
-                        ("Containers", format!("{} / {} running", t.running, t.containers)),
-                        ("Engine", known(&engine)),
-                        ("Runtime", format!("{:.1}% CPU \u{b7} {}", t.cpu_pct, format_bytes(t.mem_used as f64))),
-                        ("Host", known(&host)),
+                        (t("Containers"), tf("{} / {} running", &[&tot.running, &tot.containers])),
+                        (t("Engine"), known(&engine)),
+                        (t("Runtime"), format!("{:.1}% CPU \u{b7} {}", tot.cpu_pct, format_bytes(tot.mem_used as f64))),
+                        (t("Host"), known(&host)),
                     ];
                     figure_at(&p, &pal, Exploded::Docker, ix + gw, cy, 194.0, &labels);
                 }
                 cy += ph + 10.0;
-                let scale = format!("Memory (scale {})", format_bytes(mem_max as f64));
+                let scale = tf("Memory (scale {})", &[&format_bytes(mem_max as f64)]);
                 legend_row(&p, &pal, ix + 36.0, cy + 12.0, &[("CPU", c, false), (scale.as_str(), mem_c, false)], hover.as_deref(), ix + gw);
                 cy += 24.0;
                 let facts = vec![
-                    ("Containers".to_string(), format!("{} / {}", t.running, t.containers)),
-                    ("CPU".to_string(), format!("{:.1}%", t.cpu_pct)),
-                    ("Memory".to_string(), format_bytes(t.mem_used as f64)),
-                    ("Net rx".to_string(), format_rate(t.net_rx_bps)),
-                    ("Net tx".to_string(), format_rate(t.net_tx_bps)),
-                    ("Disk read".to_string(), format_rate(t.blk_read_bps)),
-                    ("Disk write".to_string(), format_rate(t.blk_write_bps)),
+                    ("Containers".to_string(), format!("{} / {}", tot.running, tot.containers)),
+                    ("CPU".to_string(), format!("{:.1}%", tot.cpu_pct)),
+                    ("Memory".to_string(), format_bytes(tot.mem_used as f64)),
+                    ("Net rx".to_string(), format_rate(tot.net_rx_bps)),
+                    ("Net tx".to_string(), format_rate(tot.net_tx_bps)),
+                    ("Disk read".to_string(), format_rate(tot.blk_read_bps)),
+                    ("Disk write".to_string(), format_rate(tot.blk_write_bps)),
                 ];
                 cy += dl(&p, &pal, ix, cy, iw, &facts);
             }
@@ -904,7 +923,7 @@ impl App {
 
         // Facts under the cores.
         let facts: Vec<(String, String)> = [
-            self.caps.clocks.then(|| ("Speed".to_string(), s.cpu.current_mhz.map(|m| format!("{:.2} GHz", m as f32 / 1000.0)).unwrap_or_else(|| "N/A".into()))),
+            self.caps.clocks.then(|| ("Speed".to_string(), s.cpu.current_mhz.map(|m| format!("{:.2} GHz", m as f32 / 1000.0)).unwrap_or_else(|| t("N/A").into()))),
             self.caps.thermal.then(|| ("Temp".to_string(), s.thermal.cpu.as_ref().map(|c| c.1).or_else(|| s.thermal.board_max_c()).map(|t| self.temp(t)).unwrap_or_else(|| "\u{2014}".into()))),
             Some(("Processes".to_string(), s.process_count.to_string())),
             Some(("Threads".to_string(), s.thread_count.to_string())),
@@ -917,9 +936,8 @@ impl App {
         let c_w = lw - 44.0;
         let n = fd.hist.per_core.len();
         let show_cores = self.cpus_expanded() && n > 0;
-        let cols = (((c_w + 6.0) / (96.0 + 6.0)).floor() as usize).clamp(1, n.max(1));
-        let rows = n.div_ceil(cols);
-        let cells_h = if show_cores { rows as f32 * 56.0 + (rows.max(1) - 1) as f32 * 6.0 + 14.0 } else { 0.0 };
+        let (cols, rows, cell_w) = cores::grid(c_w, n);
+        let cells_h = if show_cores { cores::cells_height(rows) + 14.0 } else { 0.0 };
         let dl_cols = (((c_w + 12.0) / 112.0).floor() as usize).clamp(1, facts.len());
         let dl_h = 14.0 + facts.len().div_ceil(dl_cols) as f32 * 48.0 - 12.0;
         let left_h = 40.0 + cells_h + dl_h + 18.0;
@@ -932,13 +950,13 @@ impl App {
 
         let left = Rect::from_min_size(pos2(x, y), vec2(lw, h));
         // What a core's sparkline (the cell less its 1 px inset) shows of the history.
-        let spark_w = (c_w - 6.0 * (cols - 1) as f32) / cols as f32 - 2.0;
-        let span = span_text(fd.hist.per_core.first().map_or(samples_secs(0, iv), |s| widgets::spark_secs(spark_w, s, fd.hist.sample_clock(), iv)));
-        let c = kit::section_card(&p, left, &pal, &format!("Logical processors \u{b7} last {span}"), "");
+        let spark_w = cell_w - 2.0;
+        let span = span_display(fd.hist.per_core.first().map_or(samples_secs(0, iv), |s| widgets::spark_secs(spark_w, s, fd.hist.sample_clock(), iv)));
+        let c = kit::section_card(&p, left, &pal, &tf("Logical processors \u{b7} last {}", &[&span]), "");
         // View toggle and fold button at the right of the heading.
         let mut tx = left.right() - 22.0;
         let fold = Rect::from_center_size(pos2(tx - 10.0, left.top() + 25.0), vec2(24.0, 24.0));
-        let fr = ui.interact(fold, ui.scope_id().with("cores-fold"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(if self.cpus_expanded() { "Hide the processors" } else { "Show the processors" });
+        let fr = ui.interact(fold, ui.scope_id().with("cores-fold"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(t(if self.cpus_expanded() { "Hide the processors" } else { "Show the processors" }));
         if fr.hovered() {
             p.rect_filled(fold, 4.0, pal.raise(0.06));
         }
@@ -950,7 +968,8 @@ impl App {
         if show_cores {
             let labels = [("graphs", CoreView::Graphs), ("heatmap", CoreView::Heatmap)];
             for (label, view) in labels.iter().rev() {
-                let tw = widgets::text_width(&p, label, theme::mono(11.0)) + 16.0;
+                let shown = t(label);
+                let tw = widgets::text_width(&p, shown, theme::mono(11.0)) + 16.0;
                 let r = Rect::from_min_size(pos2(tx - tw, left.top() + 13.0), vec2(tw, 24.0));
                 let resp = ui.interact(r, ui.scope_id().with(("core-view", *label)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 let on = self.perf.core_view == *view;
@@ -959,7 +978,7 @@ impl App {
                 } else if resp.hovered() {
                     p.rect_filled(r, 3.0, pal.raise(0.05));
                 }
-                p.text(r.center(), Align2::CENTER_CENTER, label, theme::mono(11.0), if on { pal.text } else { pal.text_faint });
+                p.ttext(r.center(), Align2::CENTER_CENTER, shown, theme::mono(11.0), if on { pal.text } else { pal.text_faint });
                 if resp.clicked() {
                     *act = Some(Act::View(*view));
                 }
@@ -968,27 +987,14 @@ impl App {
         }
         let mut cy = c.top();
         if show_cores {
-            let cw = (c.width() - 6.0 * (cols - 1) as f32) / cols as f32;
             for (i, series) in fd.hist.per_core.iter().enumerate() {
                 let (col, row) = (i % cols, i / cols);
-                let cell = Rect::from_min_size(pos2(c.left() + col as f32 * (cw + 6.0), cy + row as f32 * 62.0), vec2(cw, 56.0));
+                let cell = Rect::from_min_size(
+                    pos2(c.left() + col as f32 * (cell_w + cores::GAP), cy + row as f32 * (cores::CELL_H + cores::GAP)),
+                    vec2(cell_w, cores::CELL_H),
+                );
                 let pct = fd.smooth.per_core.get(i).copied().unwrap_or_else(|| series.last());
-                let f = (pct / 100.0).clamp(0.0, 1.0);
-                match self.perf.core_view {
-                    CoreView::Graphs => {
-                        p.rect_filled(cell, 4.0, pal.well());
-                        widgets::sparkline_timed(&p, Rect::from_min_max(pos2(cell.left() + 1.0, cell.top() + 18.0), cell.max - vec2(1.0, 1.0)), &[(series, pal.accent, (0.0, 100.0))], 0.2, false, fd.hist.sample_clock());
-                        p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, pal.row_rule()), egui::StrokeKind::Outside);
-                        p.text(cell.left_top() + vec2(6.0, 5.0), Align2::LEFT_TOP, i.to_string(), theme::mono(10.0), pal.text_faint);
-                        p.text(cell.right_top() + vec2(-6.0, 4.0), Align2::RIGHT_TOP, format!("{pct:.0}%"), theme::mono(11.0), pal.text_dim);
-                    }
-                    CoreView::Heatmap => {
-                        p.rect_filled(cell, 4.0, mix(pal.well(), pal.accent, f));
-                        p.rect_stroke(cell, 4.0, Stroke::new(1.0_f32, pal.row_rule()), egui::StrokeKind::Outside);
-                        let ink = if f > 0.55 { pal.body } else { pal.text };
-                        p.text(cell.center(), Align2::CENTER_CENTER, format!("{pct:.0}%"), theme::mono(11.0), ink);
-                    }
-                }
+                cores::cell(&p, &pal, cell, i, series, pct, self.perf.core_view == CoreView::Heatmap, fd.hist.sample_clock());
             }
             cy += cells_h;
         }
@@ -999,7 +1005,8 @@ impl App {
         let cap = self.spark_cap();
         let clock = self.perf.top_times.clock();
         let samples = self.perf.top_spark.values().map(|s| s.values.len()).max().unwrap_or(0);
-        let tc = kit::section_card(&p, right, &pal, &format!("Top CPU consumers \u{b7} {}", span_text(top_secs(samples, cap, clock, iv))), "");
+        let span = span_display(top_secs(samples, cap, clock, iv));
+        let tc = kit::section_card(&p, right, &pal, &tf("Top CPU consumers \u{b7} {}", &[&span]), "");
         let hi = order.iter().filter_map(|g| self.perf.top_spark.get(&g.key)).map(|s| s.max()).fold(5.0_f32, f32::max);
         for (i, g) in order.iter().enumerate() {
             let ry = tc.top() + i as f32 * 32.0;
@@ -1034,10 +1041,10 @@ impl App {
             kit::empty_state(&p, tc, &pal, "No processes");
         }
         let st = theme::status(&pal);
-        let link = p.text(pos2(tc.left(), right.bottom() - 18.0 - 18.0), Align2::LEFT_TOP, "Sort processes by CPU \u{2192}", theme::ui(13.0), st.info);
+        let link = p.ttext(pos2(tc.left(), right.bottom() - 18.0 - 18.0), Align2::LEFT_TOP, "Sort processes by CPU \u{2192}", theme::ui(13.0), st.info);
         let lr = ui.interact(link.expand(4.0), ui.scope_id().with("sort-cpu"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if lr.hovered() {
-            p.text(link.left_top(), Align2::LEFT_TOP, "Sort processes by CPU \u{2192}", theme::ui(13.0), lighten(st.info, 0.25));
+            p.ttext(link.left_top(), Align2::LEFT_TOP, "Sort processes by CPU \u{2192}", theme::ui(13.0), lighten(st.info, 0.25));
         }
         if lr.clicked() {
             *act = Some(Act::SortCpu);
@@ -1055,31 +1062,31 @@ impl App {
         let p = ui.painter().clone();
         let s = fd.snap;
         let det = self.pro.cpu_details.clone().unwrap_or_default();
-        let yes_no = |b: Option<bool>| b.map(|v| if v { "Yes" } else { "No" }.to_string()).unwrap_or_else(|| "Unknown".into());
+        let yes_no = |b: Option<bool>| b.map(|v| if v { t("Yes") } else { t("No") }.to_string()).unwrap_or_else(|| t("Unknown").into());
         let plan = self.pro.power.ok().map(|i| i.scheme_name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "\u{2014}".into());
-        let ghz = |m: Option<u32>| m.map(|m| format!("{:.2} GHz", m as f32 / 1000.0)).unwrap_or_else(|| "N/A".into());
+        let ghz = |m: Option<u32>| m.map(|m| format!("{:.2} GHz", m as f32 / 1000.0)).unwrap_or_else(|| t("N/A").into());
         let clocks = [
-            ("Base speed", ghz(s.cpu.base_mhz)),
-            ("Boost speed", ghz(s.cpu.boost_mhz)),
-            ("Fastest core", s.cpu.per_core_mhz.iter().max().map(|m| format!("{:.2} GHz", *m as f32 / 1000.0)).unwrap_or_else(|| "N/A".into())),
+            (t("Base speed"), ghz(s.cpu.base_mhz)),
+            (t("Boost speed"), ghz(s.cpu.boost_mhz)),
+            (t("Fastest core"), s.cpu.per_core_mhz.iter().max().map(|m| format!("{:.2} GHz", *m as f32 / 1000.0)).unwrap_or_else(|| t("N/A").into())),
         ];
         let items: Vec<(String, String, bool, Option<Color32>)> = clocks
             .into_iter()
             .filter(|_| self.caps.clocks)
             .chain([
-            ("Kernel time", format!("{:.1}%", s.cpu.kernel_pct)),
-            (crate::pro::power::scheme_words().0, plan),
-            ("Sockets", det.sockets.max(1).to_string()),
-            ("Physical cores", det.cores.to_string()),
-            ("Logical processors", s.cpu.logical_count.to_string()),
-            ("Virtual machine", if det.virtual_machine { "Yes" } else { "No" }.into()),
-            ("Virtualization", det.virtualization.map(|v| if v { "Enabled" } else { "Disabled" }.to_string()).unwrap_or_else(|| "Unknown".into())),
-            ("L1 cache", format_bytes(det.l1 as f64)),
-            ("L2 cache", format_bytes(det.l2 as f64)),
-            ("L3 cache", format_bytes(det.l3 as f64)),
+            (t("Kernel time"), format!("{:.1}%", s.cpu.kernel_pct)),
+            (t(crate::pro::power::scheme_words().0), plan),
+            (t("Sockets"), det.sockets.max(1).to_string()),
+            (t("Physical cores"), det.cores.to_string()),
+            (t("Logical processors"), s.cpu.logical_count.to_string()),
+            (t("Virtual machine"), if det.virtual_machine { t("Yes") } else { t("No") }.into()),
+            (t("Virtualization"), det.virtualization.map(|v| if v { t("Enabled") } else { t("Disabled") }.to_string()).unwrap_or_else(|| t("Unknown").into())),
+            (t("L1 cache"), format_bytes(det.l1 as f64)),
+            (t("L2 cache"), format_bytes(det.l2 as f64)),
+            (t("L3 cache"), format_bytes(det.l3 as f64)),
         ])
         // Fast Startup is a Windows setting; other OSes report None and get no row.
-        .chain((cfg!(windows) || det.fast_startup.is_some()).then(|| ("Fast Startup", yes_no(det.fast_startup))))
+        .chain((cfg!(windows) || det.fast_startup.is_some()).then(|| (t("Fast Startup"), yes_no(det.fast_startup))))
         .map(|(k, v)| (k.to_string(), v, false, None))
         .collect();
         let cols = if w >= 900.0 { 3 } else if w >= 560.0 { 2 } else { 1 };
@@ -1109,7 +1116,7 @@ impl App {
             .collect();
         cards.sort_by_key(|(_, s)| s.is_none());
         if cards.is_empty() {
-            ui.painter().text(area.left_top() + vec2(0.0, 8.0), Align2::LEFT_TOP, "No containers on this engine.", theme::ui(12.0), pal.text_dim);
+            ui.painter().ttext(area.left_top() + vec2(0.0, 8.0), Align2::LEFT_TOP, "No containers on this engine.", theme::ui(12.0), pal.text_dim);
             return;
         }
         let cols = if area.width() >= 720.0 { 3 } else { 2 };
@@ -1131,9 +1138,12 @@ impl App {
                     }
                     let name_color = if running { pal.text } else { pal.text_dim };
                     widgets::text_fit(&p, pos2(r.left() + 12.0, r.top() + 16.0), Align2::LEFT_CENTER, &c.name, theme::semibold(13.0), name_color, cw - 110.0);
-                    p.text(pos2(r.right() - 12.0, r.top() + 16.0), Align2::RIGHT_CENTER, c.state.label(), theme::ui(11.5), if running { blue } else { pal.text_dim });
+                    p.ttext(pos2(r.right() - 12.0, r.top() + 16.0), Align2::RIGHT_CENTER, c.state.label(), theme::ui(11.5), if running { blue } else { pal.text_dim });
                     let line = match snap.stats_last.get(&c.id) {
-                        Some(s) if running => format!("CPU {:.1}%   Mem {}", s.cpu_pct, format_bytes(s.mem_used as f64)),
+                        Some(s) if running => {
+                            let pct = format!("{:.1}", s.cpu_pct);
+                            tf("CPU {}%   Mem {}", &[&pct, &format_bytes(s.mem_used as f64)])
+                        }
                         _ => c.status.clone(),
                     };
                     widgets::text_fit(&p, pos2(r.left() + 12.0, r.top() + 38.0), Align2::LEFT_CENTER, &line, theme::mono(11.0), pal.text_faint, cw - 24.0);
@@ -1153,17 +1163,19 @@ fn head(p: &egui::Painter, pal: &Palette, x: f32, y: f32, w: f32, h: &Head<'_>) 
     let right = x + w;
     let mut edge = right;
     if !h.side.is_empty() {
-        let r = p.text(pos2(right, y + 36.0), Align2::RIGHT_BOTTOM, &h.side, theme::mono(12.0), pal.text_faint);
+        let r = p.ttext(pos2(right, y + 36.0), Align2::RIGHT_BOTTOM, &h.side, theme::mono(12.0), pal.text_faint);
         edge = r.left() - 10.0;
     }
     if !unit.is_empty() {
-        let r = p.text(pos2(edge, y + 35.0), Align2::RIGHT_BOTTOM, unit, theme::ui(20.0), pal.text_faint);
+        let r = p.ttext(pos2(edge, y + 35.0), Align2::RIGHT_BOTTOM, unit, theme::ui(20.0), pal.text_faint);
         edge = r.left() - 2.0;
     }
-    let n = p.text(pos2(edge, y + 41.0), Align2::RIGHT_BOTTOM, num, theme::light(40.0), pal.text);
+    let n = p.ttext(pos2(edge, y + 41.0), Align2::RIGHT_BOTTOM, num, theme::light(40.0), pal.text);
     let text_w = (n.left() - x - 16.0).max(80.0);
-    widgets::text_fit(p, pos2(x, y), Align2::LEFT_TOP, h.title, theme::light(20.0), pal.text, text_w);
-    widgets::text_fit(p, pos2(x, y + 28.0), Align2::LEFT_TOP, &h.sub, theme::ui(12.0), pal.text_faint, text_w);
+    let title = td(h.title);
+    widgets::text_fit(p, pos2(x, y), Align2::LEFT_TOP, &title, theme::light(20.0), pal.text, text_w);
+    let sub = td(&h.sub);
+    widgets::text_fit(p, pos2(x, y + 28.0), Align2::LEFT_TOP, &sub, theme::ui(12.0), pal.text_faint, text_w);
     48.0
 }
 
@@ -1211,7 +1223,7 @@ fn plot(ui: &mut egui::Ui, cx: &PlotCtx<'_>, id: &str, x: f32, y: f32, w: f32, h
     let gr = Rect::from_min_size(pos2(x + gutter, y), vec2((w - gutter).max(40.0), h));
     for (i, label) in ylabels.iter().enumerate() {
         let ly = gr.top() + gr.height() * i as f32 / 4.0;
-        p.text(pos2(gr.left() - 8.0, ly), Align2::RIGHT_CENTER, label, theme::mono(10.0), pal.text_faint);
+        p.ttext(pos2(gr.left() - 8.0, ly), Align2::RIGHT_CENTER, label, theme::mono(10.0), pal.text_faint);
         let ly = (ly.round() + 0.5).clamp(gr.top(), gr.bottom());
         p.line_segment([pos2(gr.left(), ly), pos2(gr.right(), ly)], Stroke::new(1.0_f32, pal.grid));
     }
@@ -1245,14 +1257,14 @@ fn plot(ui: &mut egui::Ui, cx: &PlotCtx<'_>, id: &str, x: f32, y: f32, w: f32, h
     if let Some(step) = clock.map(|c| c.step()).or_else(|| cx.interval.map(|iv| iv.as_secs_f32())) {
         for i in 0..6 {
             let secs = (axis.age_at(gr.width() * (5 - i) as f32 / 5.0) * step).round() as u64;
-            let text = if i == 5 { "now".to_string() } else { format!("\u{2212}{}:{:02}", secs / 60, secs % 60) };
+            let text = if i == 5 { t("now").to_string() } else { format!("\u{2212}{}:{:02}", secs / 60, secs % 60) };
             let lx = gr.left() + gr.width() * i as f32 / 5.0;
             let anchor = match i {
                 0 => Align2::LEFT_TOP,
                 5 => Align2::RIGHT_TOP,
                 _ => Align2::CENTER_TOP,
             };
-            p.text(pos2(lx, label_y), anchor, text, theme::mono(10.0), pal.text_faint);
+            p.ttext(pos2(lx, label_y), anchor, text, theme::mono(10.0), pal.text_faint);
         }
     }
     // Cursor.
@@ -1305,13 +1317,13 @@ fn legend_row(p: &egui::Painter, pal: &Palette, x: f32, cy: f32, items: &[(&str,
         } else {
             p.line_segment([a, b], Stroke::new(2.0_f32, *color));
         }
-        let r = p.text(pos2(lx + 22.0, cy), Align2::LEFT_CENTER, label, theme::ui(12.0), pal.text_dim);
+        let r = p.ttext(pos2(lx + 22.0, cy), Align2::LEFT_CENTER, label, theme::ui(12.0), pal.text_dim);
         lx = r.right() + 18.0;
     }
     if let Some((t, r)) = boxed {
         p.rect_filled(r, 4.0, pal.raise(0.06));
         p.rect_stroke(r, 4.0, Stroke::new(1.0_f32, pal.raise(0.08)), egui::StrokeKind::Outside);
-        p.text(r.center(), Align2::CENTER_CENTER, t, theme::mono(12.0), pal.text);
+        p.ttext(r.center(), Align2::CENTER_CENTER, t, theme::mono(12.0), pal.text);
     }
 }
 
@@ -1380,7 +1392,7 @@ fn ago_secs(secs: f32) -> String {
 }
 
 /// The time `samples` updates of `iv` cover (from the first to the last); `None` while paused.
-fn samples_secs(samples: usize, iv: Option<Duration>) -> Option<f32> {
+pub(super) fn samples_secs(samples: usize, iv: Option<Duration>) -> Option<f32> {
     iv.map(|iv| samples.saturating_sub(1) as f32 * iv.as_secs_f32())
 }
 
@@ -1395,7 +1407,8 @@ fn top_secs(samples: usize, cap: usize, clock: Option<Clock<'_>>, iv: Option<Dur
 }
 
 /// How long `secs` seconds of history are: "45 s", "16 min", "2.5 h" ("history" if unknown).
-fn span_text(secs: Option<f32>) -> String {
+#[cfg(test)]
+pub(super) fn span_text(secs: Option<f32>) -> String {
     let Some(secs) = secs else { return "history".to_string() };
     if secs < 90.0 {
         format!("{:.0} s", secs.max(1.0))
@@ -1403,6 +1416,16 @@ fn span_text(secs: Option<f32>) -> String {
         format!("{:.0} min", secs / 60.0)
     } else {
         format!("{:.1} h", secs / 3600.0)
+    }
+}
+
+/// [`span_text`] in the UI language: the units are translated too.
+pub(super) fn span_display(secs: Option<f32>) -> String {
+    match secs {
+        None => t("history").to_string(),
+        Some(s) if s < 90.0 => tf("{} s", &[&format!("{:.0}", s.max(1.0))]),
+        Some(s) if s < 5400.0 => tf("{} min", &[&format!("{:.0}", s / 60.0)]),
+        Some(s) => tf("{} h", &[&format!("{:.1}", s / 3600.0)]),
     }
 }
 
@@ -1438,10 +1461,19 @@ fn figure_at(p: &egui::Painter, pal: &Palette, kind: Exploded, gx: f32, y: f32, 
 /// "0.2 / 6.0 GB" with a known size, else what is known of use and size.
 fn gpu_memory(used: Option<u64>, total: Option<u64>) -> Option<String> {
     match (used, total) {
-        (Some(u), Some(t)) => Some(bytes_pair(u, t)),
+        (Some(u), Some(total)) => Some(bytes_pair(u, total)),
         (Some(u), None) => Some(format!("{} in use", format_bytes(u as f64))),
-        (None, Some(t)) => Some(format!("{} total", format_bytes(t as f64))),
+        (None, Some(total)) => Some(format!("{} total", format_bytes(total as f64))),
         (None, None) => None,
+    }
+}
+
+/// [`gpu_memory`] in the UI language: the sizes stay, "in use" and "total" are translated.
+fn gpu_memory_text(used: Option<u64>, total: Option<u64>) -> Option<String> {
+    match (used, total) {
+        (Some(u), None) => Some(tf("{} in use", &[&format_bytes(u as f64)])),
+        (None, Some(total)) => Some(tf("{} total", &[&format_bytes(total as f64)])),
+        _ => gpu_memory(used, total),
     }
 }
 
@@ -1464,6 +1496,32 @@ fn gpu_temp_facts(adapters: &[&GpuAdapter], named: bool, fmt: impl Fn(f32) -> St
     rows
 }
 
+/// A [`gpu_temp_facts`] label in the UI language: a bare "Temperature" is left to [`dl`], which
+/// translates it; "RTX 5070 · Temperature" needs its suffix translated here.
+fn temp_fact_label(label: String) -> String {
+    let sep = " \u{b7} ";
+    match label.find(sep) {
+        Some(i) => {
+            let what = td(&label[i + sep.len()..]).into_owned();
+            format!("{} \u{b7} {}", &label[..i], what)
+        }
+        None => label,
+    }
+}
+
+/// A thermal GPU reading's label in the UI language: "<GPU> · Hot spot (HWiNFO)" keeps the GPU
+/// name and the source, and translates the reading.
+fn thermal_gpu_label(g: &crate::metrics::GpuThermal) -> String {
+    let name = g.label.split_once(" \u{b7} ").map_or(g.label.as_str(), |(name, _)| name);
+    let reading = match g.kind {
+        GpuTempKind::Gpu => t("GPU"),
+        GpuTempKind::HotSpot => t("Hot spot"),
+        GpuTempKind::Memory => t("Memory"),
+        GpuTempKind::MemoryJunction => t("Memory junction"),
+    };
+    format!("{} \u{b7} {} ({})", name, reading, g.source)
+}
+
 /// A temperature of the history for the hover readout; a sample without a reading (NaN) says so.
 fn temp_or_none(c: f32, fmt: impl Fn(f32) -> String) -> String {
     if c.is_nan() {
@@ -1471,6 +1529,12 @@ fn temp_or_none(c: f32, fmt: impl Fn(f32) -> String) -> String {
     } else {
         fmt(c)
     }
+}
+
+/// [`temp_or_none`] in the UI language for the hover readout: "no reading" is translated.
+fn temp_readout(c: f32, fmt: impl Fn(f32) -> String) -> String {
+    let text = temp_or_none(c, fmt);
+    td(&text).into_owned()
 }
 
 /// "1.0 Gb/s" for a link speed in bit/s; 0 is how a system that does not report it shows up.
@@ -1482,6 +1546,12 @@ fn link_speed_text(bps: f64) -> String {
     }
 }
 
+/// [`link_speed_text`] in the UI language ("Not reported" translated; the rate stays as such).
+fn link_speed_display(bps: f64) -> String {
+    let text = link_speed_text(bps);
+    td(&text).into_owned()
+}
+
 /// Utilization of the link; unknown (as the link speed is) when the speed is.
 fn link_use_text(bps: f64, pct: f32) -> String {
     if bps > 0.0 {
@@ -1489,6 +1559,12 @@ fn link_use_text(bps: f64, pct: f32) -> String {
     } else {
         "Not reported".to_string()
     }
+}
+
+/// [`link_use_text`] in the UI language ("Not reported" translated; the percentage stays).
+fn link_use_display(bps: f64, pct: f32) -> String {
+    let text = link_use_text(bps, pct);
+    td(&text).into_owned()
 }
 
 fn dash_or(s: Option<String>) -> String {

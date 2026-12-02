@@ -346,7 +346,7 @@ impl App {
     /// The Settings section.
     pub fn tray_section(&mut self, ui: &mut egui::Ui, pal: &Palette) {
         if self.tray_ui.other_copy {
-            note(ui, pal, other_copy_note(self.settings.tray.keep_running));
+            note(ui, pal, crate::i18n::t(other_copy_note(self.settings.tray.keep_running)));
             ui.add_space(8.0);
             return;
         }
@@ -366,7 +366,7 @@ impl App {
         }
         if on && self.tray_ui.icon_error.is_none() {
             ui.add_space(4.0);
-            note(ui, pal, ICON_HINT);
+            note(ui, pal, crate::i18n::t(ICON_HINT));
         }
         if on {
             self.shortcut_row(ui, pal);
@@ -458,8 +458,8 @@ impl App {
                 self.settings_dirty = true;
             }
             Capture::Cancel => self.tray_ui.end_capture(&self.settings.tray),
-            Capture::NeedsModifier => self.tray_ui.shortcut_message = Some(format!("{} alone is not a shortcut: hold Ctrl, Alt or the Windows key with it.", key.name())),
-            Capture::Unsupported => self.tray_ui.shortcut_message = Some(format!("{} cannot be used. Use a letter, a digit, a function key or a key such as Home or Page Up.", key.name())),
+            Capture::NeedsModifier => self.tray_ui.shortcut_message = Some(crate::i18n::tf("{} alone is not a shortcut: hold Ctrl, Alt or the Windows key with it.", &[&key.name()])),
+            Capture::Unsupported => self.tray_ui.shortcut_message = Some(crate::i18n::tf("{} cannot be used. Use a letter, a digit, a function key or a key such as Home or Page Up.", &[&key.name()])),
         }
     }
 
@@ -492,9 +492,9 @@ impl App {
         self.tray_ui.autostart = read_autostart();
         self.tray_ui.autostart_read_at = Instant::now();
         self.status = match result {
-            Ok(_) if on => "TMOP starts with Windows, hidden in the notification area".into(),
-            Ok(_) => "TMOP no longer starts with Windows".into(),
-            Err(e) => format!("Start with Windows not changed: {e}"),
+            Ok(_) if on => crate::i18n::t("TMOP starts with Windows, hidden in the notification area").into(),
+            Ok(_) => crate::i18n::t("TMOP no longer starts with Windows").into(),
+            Err(e) => crate::i18n::tf("Start with Windows not changed: {}", &[&e]),
         };
     }
 }

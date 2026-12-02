@@ -5,6 +5,7 @@ pub mod cli;
 pub mod docker;
 pub mod engine;
 pub mod fonts;
+pub mod i18n;
 pub mod icon;
 pub mod launch;
 pub mod lowpower;

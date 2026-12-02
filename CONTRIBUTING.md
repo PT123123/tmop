@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, ideas, translations of wording, skins and code 
 
 ## Reporting a bug or asking for a feature
 
-Open an [issue](https://github.com/tekikaito/tmop/issues/new/choose). For a bug, please include
+Open an [issue](https://github.com/PT123123/tmop/issues/new/choose). For a bug, please include
 your operating system and TMOP version (shown in *Settings*, in the About section). If TMOP does not start
 on Windows, attach `%LOCALAPPDATA%\TMOP\startup-error.log`. Security problems go through
 [SECURITY.md](SECURITY.md), not an issue.

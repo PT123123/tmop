@@ -73,8 +73,8 @@ impl Tray {
             return Ok(());
         }
         let menu = Menu::new();
-        let open = MenuItem::with_id(OPEN_ID, "Open TMOP", true, None);
-        let exit = MenuItem::with_id(EXIT_ID, "Exit", true, None);
+        let open = MenuItem::with_id(OPEN_ID, crate::i18n::t("Open TMOP"), true, None);
+        let exit = MenuItem::with_id(EXIT_ID, crate::i18n::t("Exit"), true, None);
         menu.append_items(&[&open, &PredefinedMenuItem::separator(), &exit]).map_err(|e| e.to_string())?;
         let icon = TrayIconBuilder::new()
             .with_id("tmop")

@@ -632,7 +632,9 @@ pub fn show_with_menu(
                             p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0_f32, pal.panel_stroke));
                             let sorted = sort_col == i;
                             let arrow = if !sorted { "" } else if desc { " \u{2193}" } else { " \u{2191}" };
-                            let label = format!("{}{arrow}", c.title.to_uppercase());
+                            let title = crate::i18n::td(c.title);
+                            let title = if crate::i18n::is_chinese() { title.into_owned() } else { title.to_uppercase() };
+                            let label = format!("{title}{arrow}");
                             let (font, color) = if sorted { (theme::semibold(11.0), pal.accent) } else { (theme::ui(11.0), pal.text_faint) };
                             if c.numeric {
                                 widgets::tracked_text(p, pos2(r.right() - 10.0, r.center().y), Align2::RIGHT_CENTER, &label, font, color, 0.08);

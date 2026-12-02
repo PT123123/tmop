@@ -6,14 +6,15 @@ use super::hardware::Hardware;
 use super::disk_drives::{self, disk_menu};
 use super::gpu_activity::{gpu_menu, GpuMenu};
 use super::health::{self, app_groups, level_of, AppGroup, Bottleneck, Health, Level, CPU_LEVELS, DISK_LEVELS, GPU_LEVELS, MEMORY_LEVELS};
+use super::performance::{samples_secs, span_display};
 use super::theme::{self, lighten, mix, with_alpha, Status};
 use super::widgets::{self, Button, ButtonSize, Icon};
-use super::{kit, App, Device, FrameData, Page};
+use super::{cores, kit, App, Device, FrameData, Page};
 use crate::metrics::{History, Series};
 use crate::pro::recorder::EventKind;
 use crate::process::{format_bytes, format_rate, Action, Column};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke};
-use super::widgets::ScrollArea029 as _;
+use super::widgets::{PainterTextExt as _, ScrollArea029 as _};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -104,6 +105,10 @@ impl App {
             }
             if !(v.explain && tiles) {
                 y += self.resource_cards(ui, fd, top.x, y, w, &v, &mut go) + GAP_Y;
+            }
+            let cores_h = self.logical_processors(ui, fd, top.x, y, w, &mut go);
+            if cores_h > 0.0 {
+                y += cores_h + GAP_Y;
             }
             y += self.consumers_row(ui, fd, top.x, y, w, &groups, n_rows, &mut go);
             ui.allocate_rect(Rect::from_min_size(top, vec2(w, y - top.y)), Sense::hover());
@@ -200,20 +205,26 @@ impl App {
         let key_color = level_color(&st, h.level);
         // What the button does.
         let (label, primary) = match (v.pressure, h.bottleneck) {
-            (true, Some(b)) => (format!("Show {} users \u{2192}", noun(b)), true),
-            _ => ("What is my PC doing? \u{2192}".to_string(), false),
+            (true, Some(b)) => {
+                let word = crate::i18n::t(noun(b));
+                (crate::i18n::tf("Show {} users \u{2192}", &[&word]), true)
+            }
+            _ => (crate::i18n::t("What is my PC doing? \u{2192}").to_string(), false),
         };
         let bw = widgets::text_width(&p, &label, theme::semibold(13.0)) + 40.0;
         let wide = inner_w - ring - 36.0 - bw - 36.0 >= 320.0;
         let text_w = if wide { inner_w - ring - 36.0 - bw - 36.0 } else { (inner_w - ring - 36.0).max(200.0) };
 
         // Headline with the key word highlighted, the detail and the legend.
-        let (pre, post) = match h.headline.find(h.emphasis) {
-            Some(i) => (&h.headline[..i], &h.headline[i + h.emphasis.len()..]),
-            None => (h.headline.as_str(), ""),
+        let headline = crate::i18n::td(&h.headline);
+        let emphasis = crate::i18n::td(h.emphasis);
+        let (pre, em, post) = match headline.find(emphasis.as_ref()) {
+            Some(i) => (&headline[..i], &headline[i..i + emphasis.len()], &headline[i + emphasis.len()..]),
+            None => (headline.as_ref(), "", ""),
         };
-        let h1 = rich(&p, &[(pre, theme::light(44.0), pal.text), (h.emphasis, theme::ui(44.0), key_color), (post, theme::light(44.0), pal.text)], text_w, 46.0);
-        let para = rich(&p, &[(h.detail.as_str(), theme::ui(15.0), pal.text_dim)], text_w.min(580.0), 22.5);
+        let h1 = rich(&p, &[(pre, theme::light(44.0), pal.text), (em, theme::ui(44.0), key_color), (post, theme::light(44.0), pal.text)], text_w, 46.0);
+        let detail = crate::i18n::prose(&h.detail);
+        let para = rich(&p, &[(detail.as_str(), theme::ui(15.0), pal.text_dim)], text_w.min(580.0), 22.5);
         // Room for two lines either way, so the card does not change height when the detail wraps.
         let para_h = para.size().y.max(2.0 * 22.5);
         let cpu_c = ring_color(&st, pal.accent, v.levels[0]);
@@ -224,8 +235,8 @@ impl App {
         let gpu_text = if s.gpu.available { format!("GPU {:.0}%", fd.smooth.gpu) } else { "GPU \u{2014}".to_string() };
         let items = [
             (format!("CPU {:.0}%", fd.smooth.cpu), cpu_c, v.levels[0]),
-            (format!("Memory {:.0}%", fd.smooth.memory), mem_c, v.levels[1]),
-            (format!("Disk {:.0}%", fd.smooth.disk), disk_c, v.levels[2]),
+            (crate::i18n::tf("Memory {}%", &[&format!("{:.0}", fd.smooth.memory)]), mem_c, v.levels[1]),
+            (crate::i18n::tf("Disk {}%", &[&format!("{:.0}", fd.smooth.disk)]), disk_c, v.levels[2]),
             (gpu_text, gpu_c, v.levels[3]),
         ];
         let font = theme::ui(12.0);
@@ -276,7 +287,7 @@ impl App {
                 ly += 22.0;
             }
             p.circle_filled(pos2(lx + 4.0, ly), 4.0, *color);
-            let r = p.text(pos2(lx + 16.0, ly), Align2::LEFT_CENTER, text, font.clone(), pal.text_dim);
+            let r = p.ttext(pos2(lx + 16.0, ly), Align2::LEFT_CENTER, text, font.clone(), pal.text_dim);
             marker(&p, pos2(r.right() + 10.0, ly), *level, *color);
             lx += iw + 22.0;
         }
@@ -318,7 +329,7 @@ impl App {
             (None, Some(t)) => t,
             (None, None) => "\u{2014}".to_string(),
         };
-        let gpu_footer = if s.gpu.available || s.gpu.dedicated_used > 0 { format!("VRAM {}", vram_text(s.gpu.dedicated_used, s.gpu.dedicated_total)) } else { "No GPU engine counters".to_string() };
+        let gpu_footer = if s.gpu.available || s.gpu.dedicated_used > 0 { format!("VRAM {}", vram_text(s.gpu.dedicated_used, s.gpu.dedicated_total)) } else { crate::i18n::t("No GPU engine counters").to_string() };
         let (net_value, net_unit) = if s.net_known() { split_unit(&format_rate(s.network.rx_bps + s.network.tx_bps)) } else { ("\u{2014}".to_string(), String::new()) };
         let disk_value = if s.disk_known() { (format!("{:.0}", fd.smooth.disk), "%".to_string()) } else { ("\u{2014}".to_string(), String::new()) };
         let gpu_value = if s.gpu.available { (format!("{:.0}", fd.smooth.gpu), "%".to_string()) } else { ("\u{2014}".to_string(), String::new()) };
@@ -388,7 +399,7 @@ impl App {
                 value: disk_value,
                 hardware: Hardware::Disk,
                 lines: vec![(&fd.hist.disk, lc(fd.metric("disk"), v.levels[2]), (0.0, 100.0))],
-                footer: format!("R {} \u{b7} W {}", format_rate(s.disk.read_bps), format_rate(s.disk.write_bps)),
+                footer: crate::i18n::tf("R {} \u{b7} W {}", &[&format_rate(s.disk.read_bps), &format_rate(s.disk.write_bps)]),
                 one: None,
             }]
         };
@@ -485,6 +496,37 @@ impl App {
         rows as f32 * RESOURCE_CARD_H + (rows - 1) as f32 * GAP_X
     }
 
+    /// One small graph per logical processor, below the resource cards. Returns the height
+    /// (0 when this platform reports no per-core history).
+    fn logical_processors(&self, ui: &mut egui::Ui, fd: &FrameData<'_>, x: f32, y: f32, w: f32, go: &mut Option<Go>) -> f32 {
+        let n = fd.hist.per_core.len();
+        if n == 0 {
+            return 0.0;
+        }
+        let pal = fd.pal;
+        let p = ui.painter().clone();
+        let iv = self.interval();
+        let (cols, rows, cell_w) = cores::grid(w - 44.0, n);
+        let cells_h = cores::cells_height(rows);
+        let rect = Rect::from_min_size(pos2(x, y), vec2(w, 40.0 + cells_h + 18.0));
+        let resp = ui.interact(rect, ui.scope_id().with("summary-cores"), Sense::click());
+        // What a cell's sparkline (the cell less its 1 px inset) shows of the history.
+        let spark_w = cell_w - 2.0;
+        let span = span_display(fd.hist.per_core.first().map_or(samples_secs(0, iv), |s| widgets::spark_secs(spark_w, s, fd.hist.sample_clock(), iv)));
+        let title = crate::i18n::tf("Logical processors \u{b7} last {}", &[&span]);
+        let c = kit::section_card(&p, rect, &pal, &title, "");
+        for (i, series) in fd.hist.per_core.iter().enumerate() {
+            let (col, row) = (i % cols, i / cols);
+            let cell = Rect::from_min_size(pos2(c.left() + col as f32 * (cell_w + cores::GAP), c.top() + row as f32 * (cores::CELL_H + cores::GAP)), vec2(cell_w, cores::CELL_H));
+            let pct = fd.smooth.per_core.get(i).copied().unwrap_or_else(|| series.last());
+            cores::cell(&p, &pal, cell, i, series, pct, false, fd.hist.sample_clock());
+        }
+        if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            *go = Some(Go::Device(Device::Cpu));
+        }
+        rect.height()
+    }
+
     // ------------------------------------------------------------------ top consumers and timeline
 
     /// Top consumers and the timeline, side by side when there is room. Returns the height.
@@ -517,10 +559,10 @@ impl App {
         let p = ui.painter().clone();
         let c = kit::section_card(&p, rect, &pal, "Top consumers", "");
         // "All processes" link at the right of the heading.
-        let link = p.text(pos2(rect.right() - 22.0, rect.top() + 15.0), Align2::RIGHT_TOP, "All processes \u{2192}", theme::ui(13.0), st.info);
+        let link = p.ttext(pos2(rect.right() - 22.0, rect.top() + 15.0), Align2::RIGHT_TOP, "All processes \u{2192}", theme::ui(13.0), st.info);
         let lr = ui.interact(link.expand(4.0), ui.scope_id().with("all-processes"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if lr.hovered() {
-            p.text(link.right_top(), Align2::RIGHT_TOP, "All processes \u{2192}", theme::ui(13.0), lighten(st.info, 0.25));
+            p.ttext(link.right_top(), Align2::RIGHT_TOP, "All processes \u{2192}", theme::ui(13.0), lighten(st.info, 0.25));
         }
         if lr.clicked() {
             *go = Some(Go::Processes);
@@ -564,7 +606,7 @@ impl App {
                 p.rect_filled(icon_rect, 6.0, pal.raise(0.08));
             }
             widgets::icon_box(&p, icon_rect, &pal, tex, g.name.chars().next().unwrap_or('?'));
-            let sub = if g.count == 1 { "1 process".to_string() } else { format!("{} processes", g.count) };
+            let sub = if g.count == 1 { crate::i18n::t("1 process").to_string() } else { crate::i18n::tf("{} processes", &[&g.count]) };
             let sub_w = widgets::text_width(&p, &sub, theme::ui(12.0));
             let name = widgets::text_fit(&p, pos2(row.left() + 40.0, cy), Align2::LEFT_CENTER, &g.name, theme::semibold(13.0), pal.text, (app_w - 40.0 - sub_w - 20.0).max(40.0));
             p.text(pos2(name.right() + 8.0, cy), Align2::LEFT_CENTER, sub, theme::ui(12.0), pal.text_faint);
@@ -603,8 +645,8 @@ impl App {
         for (i, e) in events.iter().enumerate() {
             let ey = c.top() + 4.0 + i as f32 * EVENT_H;
             let (color, text) = match e.kind {
-                EventKind::Started => (st.ok, format!("{} started", strip_pid(&e.text))),
-                EventKind::Exited => (st.danger, format!("{} exited", strip_pid(&e.text))),
+                EventKind::Started => (st.ok, crate::i18n::tf("{} started", &[&strip_pid(&e.text)])),
+                EventKind::Exited => (st.danger, crate::i18n::tf("{} exited", &[&strip_pid(&e.text)])),
                 EventKind::Note => (st.info, e.text.clone()),
             };
             p.circle_filled(pos2(c.left() + 4.0, ey + 9.0), 4.0, color);
@@ -628,48 +670,57 @@ impl App {
         let text_w = (w - 2.0 * pad_x).min(860.0);
         let l = theme::light(22.0);
         let m = theme::semibold(22.0);
-        let procs = |g: &AppGroup| if g.count == 1 { "1 process".to_string() } else { format!("{} processes", g.count) };
+        let procs = |g: &AppGroup| if g.count == 1 { crate::i18n::t("1 process").to_string() } else { crate::i18n::tf("{} processes", &[&g.count]) };
         let sentence = match lead {
             Some(g) => match v.health.bottleneck {
                 Some(Bottleneck::Memory) => vec![
                     (g.name.clone(), m.clone(), pal.text),
-                    (" is holding ".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" is holding ").into(), l.clone(), pal.text),
                     (format_bytes(g.memory as f64), m.clone(), hot),
-                    (" of memory".into(), l.clone(), pal.text),
-                    (if g.count > 1 { format!(" across {}", procs(g)) } else { String::new() }, l.clone(), pal.text),
-                    (".".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" of memory").into(), l.clone(), pal.text),
+                    (if g.count > 1 { crate::i18n::tf(" across {}", &[&procs(g)]) } else { String::new() }, l.clone(), pal.text),
+                    (crate::i18n::t(".").into(), l.clone(), pal.text),
                 ],
                 Some(Bottleneck::Cpu) => vec![
                     (g.name.clone(), m.clone(), pal.text),
-                    (" is using ".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" is using ").into(), l.clone(), pal.text),
                     (format!("{:.0}%", g.cpu), m.clone(), hot),
-                    (" of the processor".into(), l.clone(), pal.text),
-                    (if g.count > 1 { format!(" across {}", procs(g)) } else { String::new() }, l.clone(), pal.text),
-                    (".".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" of the processor").into(), l.clone(), pal.text),
+                    (if g.count > 1 { crate::i18n::tf(" across {}", &[&procs(g)]) } else { String::new() }, l.clone(), pal.text),
+                    (crate::i18n::t(".").into(), l.clone(), pal.text),
                 ],
                 Some(Bottleneck::Disk) => vec![
                     (g.name.clone(), m.clone(), pal.text),
-                    (" is reading and writing ".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" is reading and writing ").into(), l.clone(), pal.text),
                     (format_rate(g.io_bps), m.clone(), hot),
-                    (if g.count > 1 { format!(" across {}", procs(g)) } else { String::new() }, l.clone(), pal.text),
-                    (".".into(), l.clone(), pal.text),
+                    (if g.count > 1 { crate::i18n::tf(" across {}", &[&procs(g)]) } else { String::new() }, l.clone(), pal.text),
+                    (crate::i18n::t(".").into(), l.clone(), pal.text),
                 ],
                 None => vec![
                     (g.name.clone(), m.clone(), pal.text),
-                    (" is the busiest app, using ".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" is the busiest app, using ").into(), l.clone(), pal.text),
                     (format!("{:.0}%", g.cpu), m.clone(), pal.text),
-                    (" of the processor and ".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" of the processor and ").into(), l.clone(), pal.text),
                     (format_bytes(g.memory as f64), m.clone(), pal.text),
-                    (" of memory.".into(), l.clone(), pal.text),
+                    (crate::i18n::t(" of memory.").into(), l.clone(), pal.text),
                 ],
             },
-            None => vec![("No app is using noticeable processor time right now.".into(), l.clone(), pal.text)],
+            None => vec![(crate::i18n::t("No app is using noticeable processor time right now.").into(), l.clone(), pal.text)],
         };
         let parts: Vec<(&str, FontId, Color32)> = sentence.iter().map(|(t, f, c)| (t.as_str(), f.clone(), *c)).collect();
         let big = rich(&p, &parts, text_w, 31.0);
         let second = match v.health.bottleneck {
-            Some(Bottleneck::Memory) if v.levels[2] != Level::Good => Some(format!("Disk activity is also high ({:.0}%); with memory this full, {} may be {}.", fd.smooth.disk, crate::platform::os_subject(), crate::platform::paging_word())),
-            None => Some("No resource is under pressure.".to_string()),
+            Some(Bottleneck::Memory) if v.levels[2] != Level::Good => {
+                let subject = crate::i18n::td(crate::platform::os_subject());
+                let subject = subject.as_ref();
+                let paging = crate::i18n::td(crate::platform::paging_word());
+                let paging = paging.as_ref();
+                Some(crate::i18n::tf(
+                    "Disk activity is also high ({}%); with memory this full, {} may be {}.",
+                    &[&format!("{:.0}", fd.smooth.disk), &subject, &paging],
+                ))
+            }
+            None => Some(crate::i18n::t("No resource is under pressure.").to_string()),
             _ => None,
         };
         let para = second.as_deref().map(|t| rich(&p, &[(t, theme::ui(15.0), pal.text_dim)], text_w.min(820.0), 22.5));
@@ -692,11 +743,15 @@ impl App {
             ui.spacing_mut().item_spacing.x = 10.0;
             if let Some(g) = lead {
                 let short = clip(&g.name, 26);
-                if Button::new(&format!("See {short}'s processes")).size(ButtonSize::Hero).show(ui, &pal).clicked() {
+                let see = crate::i18n::tf("See {}'s processes", &[&short]);
+                if Button::new(&see).size(ButtonSize::Hero).show(ui, &pal).clicked() {
                     *go = Some(Go::See(g.key.clone()));
                 }
-                if v.health.level != Level::Good && Button::new(&format!("End {short}\u{2026}")).size(ButtonSize::Hero).show(ui, &pal).clicked() {
-                    *go = Some(Go::End(g.root));
+                if v.health.level != Level::Good {
+                    let end = crate::i18n::tf("End {}\u{2026}", &[&short]);
+                    if Button::new(&end).size(ButtonSize::Hero).show(ui, &pal).clicked() {
+                        *go = Some(Go::End(g.root));
+                    }
                 }
             }
             let (label, action) = if v.health.level == Level::Good { ("Hide", Go::ToggleExplain) } else { ("This is expected", Go::Dismiss) };
@@ -730,11 +785,11 @@ impl App {
             Level::Good => st.info,
         };
         let parts = [
-            (top.map_or("Largest app".to_string(), |g| clip(&g.name, 22)), top.map_or(0, |g| g.memory), top_color, pal.text),
-            ("Other apps".to_string(), apps, theme::darken_for(&pal, theme::INDIGO), pal.text),
-            (crate::process::os_group().to_string(), windows, theme::darken_for(&pal, theme::PURPLE), pal.text),
-            ("Cache".to_string(), cached, with_alpha(pal.text, 0.22), pal.text),
-            ("Free".to_string(), free, with_alpha(st.ok, 0.4), st.ok),
+            (top.map_or(crate::i18n::t("Largest app").to_string(), |g| clip(&g.name, 22)), top.map_or(0, |g| g.memory), top_color, pal.text),
+            (crate::i18n::t("Other apps").to_string(), apps, theme::darken_for(&pal, theme::INDIGO), pal.text),
+            (crate::i18n::td(crate::process::os_group()).into_owned(), windows, theme::darken_for(&pal, theme::PURPLE), pal.text),
+            (crate::i18n::t("Cache").to_string(), cached, with_alpha(pal.text, 0.22), pal.text),
+            (crate::i18n::t("Free").to_string(), free, with_alpha(st.ok, 0.4), st.ok),
         ];
         let inner_w = lw - 52.0;
         let gcols = (((inner_w + GAP_X) / (120.0 + GAP_X)).floor() as usize).clamp(1, parts.len());
@@ -747,7 +802,7 @@ impl App {
         let left = Rect::from_min_size(pos2(x, y), vec2(lw, h));
         widgets::card(&p, left, &pal);
         widgets::tracked_text(&p, pos2(left.left() + 26.0, left.top() + 22.0), Align2::LEFT_TOP, "WHERE THE MEMORY WENT", theme::semibold(11.0), pal.text_faint, 0.16);
-        p.text(pos2(left.right() - 26.0, left.top() + 22.0), Align2::RIGHT_TOP, format!("{} installed", format_bytes(s.memory.total as f64)), theme::mono(12.0), pal.text_faint);
+        p.ttext(pos2(left.right() - 26.0, left.top() + 22.0), Align2::RIGHT_TOP, crate::i18n::tf("{} installed", &[&format_bytes(s.memory.total as f64)]), theme::mono(12.0), pal.text_faint);
         let bar = Rect::from_min_size(pos2(left.left() + 26.0, left.top() + 22.0 + 13.0 + 16.0), vec2(inner_w, 14.0));
         let weights: Vec<(f32, Color32)> = parts.iter().map(|(_, b, c, _)| (*b as f32, *c)).collect();
         widgets::share_bar(&p, bar, &weights, 3.0);
@@ -773,7 +828,7 @@ impl App {
         let gpu_value = if s.gpu.available { format!("{:.0}", fd.smooth.gpu) } else { "\u{2014}".to_string() };
         let tiles = [
             ("CPU", Device::Cpu, format!("{:.0}", fd.smooth.cpu), 0usize, String::new()),
-            ("Memory", Device::Memory, format!("{:.0}", fd.smooth.memory), 1, format!("{} free", format_bytes(s.memory.available as f64))),
+            ("Memory", Device::Memory, format!("{:.0}", fd.smooth.memory), 1, crate::i18n::tf("{} free", &[&format_bytes(s.memory.available as f64)])),
             ("Disk", Device::Disk, if s.disk_known() { format!("{:.0}", fd.smooth.disk) } else { "\u{2014}".to_string() }, 2, String::new()),
             ("GPU", Device::Gpu, gpu_value, 3, String::new()),
         ];
@@ -810,11 +865,11 @@ impl App {
                 p.text(pos2(nr.right() + 3.0, nr.bottom() - 6.0), Align2::LEFT_BOTTOM, "%", theme::ui(15.0), pal.text_faint);
             }
             let (line, color, bold) = match level {
-                Level::Good if *li == 3 && !s.gpu.available => ("No GPU counters".to_string(), pal.text_faint, false),
-                Level::Good => ("Normal".to_string(), pal.text_faint, false),
-                Level::Elevated => (format!("Elevated \u{b7} {}", age(self.summary.levels[*li].1)), st.warn, false),
-                Level::Critical if !free_text.is_empty() => (format!("Critical \u{b7} {free_text}"), st.danger_text, true),
-                Level::Critical => (format!("Critical \u{b7} {}", age(self.summary.levels[*li].1)), st.danger_text, true),
+                Level::Good if *li == 3 && !s.gpu.available => (crate::i18n::t("No GPU counters").to_string(), pal.text_faint, false),
+                Level::Good => (crate::i18n::t("Normal").to_string(), pal.text_faint, false),
+                Level::Elevated => (crate::i18n::tf("Elevated \u{b7} {}", &[&age(self.summary.levels[*li].1)]), st.warn, false),
+                Level::Critical if !free_text.is_empty() => (crate::i18n::tf("Critical \u{b7} {}", &[free_text]), st.danger_text, true),
+                Level::Critical => (crate::i18n::tf("Critical \u{b7} {}", &[&age(self.summary.levels[*li].1)]), st.danger_text, true),
             };
             let ly = r.bottom() - 18.0 - 7.0;
             let mut lx = r.left() + 18.0;
@@ -937,9 +992,9 @@ fn split_unit(s: &str) -> (String, String) {
 fn age(t: Option<Instant>) -> String {
     let s = t.map_or(0, |t| t.elapsed().as_secs());
     if s < 60 {
-        format!("{s} s")
+        crate::i18n::tf("{} s", &[&s])
     } else {
-        format!("{} min", s / 60)
+        crate::i18n::tf("{} min", &[&(s / 60)])
     }
 }
 

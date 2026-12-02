@@ -976,7 +976,7 @@ mod tests {
         let t = Duration::from_secs(20);
         // SAFETY: getuid has no preconditions and cannot fail.
         let uid = unsafe { libc::getuid() };
-        let label = format!("com.tekikaito.tmop.ci-test-{}", std::process::id());
+        let label = format!("com.PT123123.tmop.ci-test-{}", std::process::id());
         let target = format!("gui/{uid}/{label}");
         let dir = std::env::temp_dir().join(format!("tmop-ci-launchd-{}", std::process::id()));
         let plist = dir.join(format!("{label}.plist"));

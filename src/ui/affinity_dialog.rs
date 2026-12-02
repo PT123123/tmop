@@ -44,9 +44,9 @@ impl App {
         let mut answer = None;
         let (name, pid) = (d.row.name.clone(), d.row.pid);
         let lead = if cfg!(windows) {
-            format!("Choose the logical processors {name} (PID {pid}) may run on. Programs it starts later inherit the choice.")
+            crate::i18n::tf("Choose the logical processors {} (PID {}) may run on. Programs it starts later inherit the choice.", &[&name, &pid])
         } else {
-            format!("Choose the logical processors {name} (PID {pid}) may run on. All its threads get the choice; programs it starts later inherit it.")
+            crate::i18n::tf("Choose the logical processors {} (PID {}) may run on. All its threads get the choice; programs it starts later inherit it.", &[&name, &pid])
         };
         kit::dialog(ctx, "affinity", |ui| {
             kit::dialog_header(ui, pal, Some((Icon::Cpu, pal.accent)), "Set affinity", &lead);
@@ -66,7 +66,7 @@ impl App {
                         let label = format!("CPU {}", d.sel.cpus()[i]);
                         // The last checked box refuses to turn off: the box stays on.
                         if ui.checkbox(&mut on, theme::button_text(&label)).clicked() {
-                            d.error = if d.sel.toggle(i) { None } else { Some("At least one processor must stay selected.".into()) };
+                            d.error = if d.sel.toggle(i) { None } else { Some(crate::i18n::t("At least one processor must stay selected.").into()) };
                         }
                         if (i + 1) % cols == 0 {
                             ui.end_row();

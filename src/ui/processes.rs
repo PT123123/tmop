@@ -8,7 +8,9 @@ use super::pro_pages::{page_layout, toolbar};
 use super::table::{self, Cell as TableCell, Col, TableState};
 use super::theme::{self, with_alpha, Palette};
 use super::widgets::{self, Button, ButtonKind, ButtonSize, Dot, Icon};
+use super::widgets::PainterTextExt as _;
 use super::{App, FrameData};
+use crate::i18n::{t, td, tf};
 use crate::metrics::{Clock, History, SampleStamps, Series};
 use crate::pro::connections::{Conn, Proto};
 use crate::platform::{Os, OS};
@@ -714,6 +716,38 @@ fn samples_text(n: usize, iv: Option<Duration>) -> String {
     }
 }
 
+/// A span as the table and the details titles show it: a sample count takes the dictionary's
+/// "samples" word; times are numbers and units.
+fn span_label(span: &str) -> String {
+    if let Some(n) = span.strip_suffix(" samples") {
+        return tf("{} samples", &[&n]);
+    }
+    if let Some(n) = span.strip_suffix(" s") {
+        return tf("{} s", &[&n]);
+    }
+    if let Some(n) = span.strip_suffix(" min") {
+        return tf("{} min", &[&n]);
+    }
+    if let Some(n) = span.strip_suffix(" h") {
+        return tf("{} h", &[&n]);
+    }
+    axis_span(span)
+}
+
+/// A compact strip axis label ("30s", "2m") in the UI language.
+fn axis_span(span: &str) -> String {
+    if let Some(n) = span.strip_suffix('s') {
+        return tf("{} s", &[&n]);
+    }
+    if let Some(n) = span.strip_suffix('m') {
+        return tf("{} min", &[&n]);
+    }
+    if let Some(n) = span.strip_suffix('h') {
+        return tf("{} h", &[&n]);
+    }
+    span.to_string()
+}
+
 /// The time the trend columns show (#208): [`SPARK_LEN`] updates of the step their samples are
 /// placed by. That is the sampling interval while the samples are evenly spaced; paused, the
 /// interval sampled at before, as the history strip counts it. Without either, the sample count.
@@ -841,9 +875,19 @@ fn history_strip(p: &egui::Painter, rect: Rect, fd: &FrameData<'_>, pal: &Palett
         }
         widgets::sparkline_timed(p, graph, &lines, 0.15, net, clock);
         let ay = graph.bottom() + 6.0;
-        p.text(pos2(graph.left(), ay), Align2::LEFT_TOP, &left, theme::mono(10.0), pal.text_faint);
-        p.text(pos2(graph.center().x, ay), Align2::CENTER_TOP, if net { "\u{2193} solid \u{b7} \u{2191} dashed" } else { mid.as_str() }, theme::mono(10.0), pal.text_faint);
-        p.text(pos2(graph.right(), ay), Align2::RIGHT_TOP, "now", theme::mono(10.0), pal.text_faint);
+        let mid_label = axis_span(&mid);
+        p.text(pos2(graph.left(), ay), Align2::LEFT_TOP, axis_span(&left), theme::mono(10.0), pal.text_faint);
+        p.ttext(pos2(graph.center().x, ay), Align2::CENTER_TOP, if net { "\u{2193} solid \u{b7} \u{2191} dashed" } else { mid_label.as_str() }, theme::mono(10.0), pal.text_faint);
+        p.ttext(pos2(graph.right(), ay), Align2::RIGHT_TOP, "now", theme::mono(10.0), pal.text_faint);
+    }
+}
+
+/// Why the Network column has no figure while `state` says so, in the UI language; a failed
+/// start keeps the counters' own message.
+fn net_reason_text(state: &process::netio::State) -> Option<String> {
+    match state {
+        process::netio::State::Failed(e) => Some(tf("The network counters could not start: {}", &[&e])),
+        _ => state.reason().map(|r| td(&r).into_owned()),
     }
 }
 
@@ -964,8 +1008,10 @@ impl App {
 
         // ---- header
         let title_area = ui.max_rect();
-        let subtitle = format!("  {} \u{b7} {} apps \u{b7} {} processes \u{b7} sorted by {}", if iv.is_some() { format!("live \u{b7} {}", interval_text(iv)) } else { "paused".to_string() }, all.apps.iter().filter(live).count(), live_apps + live_bg, col.title());
-        let body = self.page_title(ui, &pal, "Processes", &subtitle);
+        let status = if iv.is_some() { tf("live \u{b7} {}", &[&interval_text(iv)]) } else { t("paused").to_string() };
+        let sort_title = t(col.title());
+        let subtitle = tf("  {} \u{b7} {} apps \u{b7} {} processes \u{b7} sorted by {}", &[&status, &all.apps.iter().filter(live).count(), &(live_apps + live_bg), &sort_title]);
+        let body = self.page_title(ui, &pal, t("Processes"), &subtitle);
         let st = theme::status(&pal);
         {
             let c = pos2(title_area.left() + 12.0 + 1.0 + 4.0, title_area.top() + 44.0 + 8.0);
@@ -994,8 +1040,8 @@ impl App {
             }
             refresh = widgets::button(ui, "Refresh", &pal, Some(Icon::Refresh)).clicked();
             // Three views, one at a time: the list, grouped by app, or the tree.
-            toggle_tree = check_chip(ui, "Group by app", tree_on && !tree_view, &pal);
-            toggle_view = check_chip(ui, "Tree view", tree_view, &pal);
+            toggle_tree = check_chip(ui, t("Group by app"), tree_on && !tree_view, &pal);
+            toggle_view = check_chip(ui, t("Tree view"), tree_view, &pal);
         });
         if toggle_tree {
             // From the tree view "Group by app" switches to the grouped list.
@@ -1029,7 +1075,7 @@ impl App {
             history_strip(ui.painter(), strip, fd, &pal, iv);
         }
         let tabs_rect = Rect::from_min_size(pos2(area.left(), strip.bottom() + if strip_h > 0.0 { 14.0 } else { 0.0 }), vec2(area.width(), 36.0));
-        let tab_items: Vec<(&str, Option<usize>)> = VIEWS.iter().zip(counts).map(|(l, c)| (*l, c)).collect();
+        let tab_items: Vec<(&str, Option<usize>)> = VIEWS.iter().zip(counts).map(|(l, c)| (t(l), c)).collect();
         // The tabs stop short of the Columns button; the hairline carries on under it.
         let tabs_only = Rect::from_min_max(tabs_rect.min, pos2(tabs_rect.right() - COLUMNS_W - 8.0, tabs_rect.bottom()));
         ui.painter().line_segment([pos2(tabs_only.right(), tabs_rect.bottom() - 0.5), pos2(tabs_rect.right(), tabs_rect.bottom() - 0.5)], Stroke::new(1.0_f32, pal.sidebar_rule));
@@ -1048,11 +1094,11 @@ impl App {
                     let caps = self.caps.proc;
                     for c in ORDER.into_iter().filter(|c| *c != Column::Name && c.supported(&caps)) {
                         let mut shown = self.column_visible(c);
-                        let mut resp = ui.checkbox(&mut shown, theme::button_text(c.title()));
+                        let mut resp = ui.checkbox(&mut shown, theme::button_text(t(c.title())));
                         if c == Column::Network {
                             let state = if crate::platform::is_elevated() { process::netio::state() } else { process::netio::State::NeedsAdmin };
                             // Off: the column is hidden, nothing to tell.
-                            if let Some(why) = (state != process::netio::State::Off).then(|| state.reason()).flatten() {
+                            if let Some(why) = (state != process::netio::State::Off).then(|| net_reason_text(&state)).flatten() {
                                 resp = resp.on_hover_text(why);
                             }
                         }
@@ -1088,10 +1134,13 @@ impl App {
         let svc_page = self.caps.inventory;
         let mut want_services = false;
         // Why the Network column has no figures, while it has none.
-        let net_reason = process::netio::state().reason();
-        let net_off = net_reason.is_some();
+        let net_state = process::netio::state();
+        let net_off = net_state != process::netio::State::Running;
         // While it has: whether the session dropped events.
-        let net_note = net_reason.or_else(|| process::netio::events_lost().note());
+        let net_note = net_reason_text(&net_state).or_else(|| {
+            let lost = process::netio::events_lost();
+            (lost.events > 0 || lost.buffers > 0).then(|| tf("Events lost: {}, buffers lost: {} \u{2014} the figures may be a little low", &[&lost.events, &lost.buffers]))
+        });
         // The columns in the order the user chose (Name stays first, it carries the tree); hidden
         // ones keep their place for when they return. `shown[place]` indexes `ORDER`, and each
         // trend column travels with its data column (`places`).
@@ -1218,7 +1267,8 @@ impl App {
                                 p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0_f32, pal.panel_stroke));
                                 let sorted = col == c.base() && !c.is_trend();
                                 let arrow = if !sorted { "" } else if desc { " \u{2193}" } else { " \u{2191}" };
-                                let label = format!("{}{arrow}", titles[k].to_uppercase());
+                                let title = if crate::i18n::is_chinese() { titles[k].clone() } else { titles[k].to_uppercase() };
+                                let label = format!("{title}{arrow}");
                                 let (font, color) = if sorted { (theme::semibold(11.0), pal.accent) } else { (theme::ui(11.0), pal.text_faint) };
                                 let clip = p.with_clip_rect(r);
                                 if c.right() {
@@ -1257,7 +1307,7 @@ impl App {
                                         p.line_segment([pos2(r.left(), r.top() + 0.5), pos2(r.right(), r.top() + 0.5)], Stroke::new(1.0_f32, pal.row_rule()));
                                         if ci == 0 {
                                             let clip = p.with_clip_rect(r.expand2(vec2(600.0, 0.0)));
-                                            widgets::tracked_text(&clip, pos2(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, &format!("{} \u{b7} {n}", name.to_uppercase()), theme::semibold(11.0), pal.text_faint, 0.12);
+                                            widgets::tracked_text(&clip, pos2(r.left() + 14.0, r.center().y), Align2::LEFT_CENTER, &format!("{} \u{b7} {n}", t(name).to_uppercase()), theme::semibold(11.0), pal.text_faint, 0.12);
                                         }
                                     });
                                 }
@@ -1268,7 +1318,8 @@ impl App {
                                         let r = ui.max_rect();
                                         ui.painter().rect_filled(r, 0.0, with_alpha(pal.text, 0.025));
                                         if ci == 0 {
-                                            ui.painter().text(pos2(r.left() + 56.0, r.center().y), Align2::LEFT_CENTER, format!("+ {n} more processes"), theme::ui(13.0), pal.text_faint);
+                                            let more = tf("+ {} more processes", &[&n]);
+                                            ui.painter().text(pos2(r.left() + 56.0, r.center().y), Align2::LEFT_CENTER, more, theme::ui(13.0), pal.text_faint);
                                         }
                                     });
                                 }
@@ -1411,8 +1462,11 @@ impl App {
         if let (Some(r), Some((agg, n))) = (&sel_row, sel_info) {
             kit::floating_bar(ui, area, "proc-selection", |ui| {
                 ui.spacing_mut().item_spacing.x = 18.0;
-                ui.label(RichText::new(format!("{} selected", r.name)).font(theme::semibold(13.0)).color(pal.text));
-                let info = format!("{n} process{} \u{b7} {:.1}% CPU \u{b7} {}", if n == 1 { "" } else { "es" }, self.shown_cpu(agg.cpu, logical), format_bytes(agg.mem as f64));
+                ui.label(RichText::new(tf("{} selected", &[&r.name])).font(theme::semibold(13.0)).color(pal.text));
+                let noun = if n == 1 { tf("{} process", &[&n]) } else { tf("{} processes", &[&n]) };
+                let cpu = format!("{:.1}", self.shown_cpu(agg.cpu, logical));
+                let mem = format_bytes(agg.mem as f64);
+                let info = tf("{} \u{b7} {}% CPU \u{b7} {}", &[&noun, &cpu, &mem]);
                 ui.label(RichText::new(info).font(theme::mono(12.0)).color(pal.text_dim));
                 let (label, action) = if r.status == Status::Suspended { ("Resume", Action::Resume) } else { ("Suspend", Action::Suspend) };
                 if proc_caps.suspend && Button::new(label).size(ButtonSize::Medium).show(ui, &pal).clicked() {
@@ -1478,7 +1532,7 @@ impl App {
         let crumb_font = theme::ui(13.0);
         let back = Rect::from_min_size(pos2(x0, y), vec2(widgets::text_width(&p, "\u{2039} Processes", crumb_font.clone()), 20.0));
         let back_resp = ui.interact(back, ui.scope_id().with("proc-back"), Sense::click());
-        p.text(back.left_center(), Align2::LEFT_CENTER, "\u{2039} Processes", crumb_font.clone(), if back_resp.hovered() { pal.text } else { pal.text_faint });
+        p.ttext(back.left_center(), Align2::LEFT_CENTER, "\u{2039} Processes", crumb_font.clone(), if back_resp.hovered() { pal.text } else { pal.text_faint });
         let rest = p.text(pos2(back.right() + 8.0, y + 10.0), Align2::LEFT_CENTER, format!("/ {group_name} /"), crumb_font.clone(), pal.text_faint);
         p.text(pos2(rest.right() + 8.0, y + 10.0), Align2::LEFT_CENTER, &r.name, crumb_font, pal.text);
         if back_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
@@ -1492,7 +1546,7 @@ impl App {
         widgets::icon_box(&p, icon, &pal, tex, r.name.chars().next().unwrap_or('?'));
         let tx = icon.right() + 22.0;
         let caps = self.caps.proc;
-        let eff_off = format!("{}: off", process::efficiency_word());
+        let eff_off = tf("{}: off", &[&t(process::efficiency_word())]);
         let buttons = [
             (r.path.is_some().then_some("Open file location"), ButtonKind::Secondary, Some(Icon::Folder), Action::OpenFileLocation),
             (caps.efficiency.then_some(if r.efficiency { eff_off.as_str() } else { process::efficiency_word() }), ButtonKind::Secondary, None, Action::Efficiency(!r.efficiency)),
@@ -1505,7 +1559,7 @@ impl App {
         let title_w = if inline { full.right() - btn_w - tx - 16.0 } else { full.right() - tx };
         let name_r = widgets::text_fit(&p, pos2(tx, y - 4.0), Align2::LEFT_TOP, &r.name, theme::light(36.0), pal.text, title_w - 120.0);
         p.text(pos2(name_r.right() + 12.0, name_r.bottom() - 8.0), Align2::LEFT_BOTTOM, format!("PID {}", r.pid), theme::mono(16.0), pal.text_faint);
-        widgets::text_fit(&p, pos2(tx, y + 42.0), Align2::LEFT_TOP, r.description.as_deref().unwrap_or("No description"), theme::ui(15.0), pal.text_dim, title_w);
+        widgets::text_fit(&p, pos2(tx, y + 42.0), Align2::LEFT_TOP, r.description.as_deref().unwrap_or(t("No description")), theme::ui(15.0), pal.text_dim, title_w);
         let (btn_rect, header_bottom) = if inline {
             (Rect::from_min_max(pos2(full.right() - btn_w - 4.0, y + 14.0), pos2(full.right(), y + 50.0)), y + 64.0)
         } else {
@@ -1533,7 +1587,7 @@ impl App {
 
         // Tabs.
         let tabs_rect = Rect::from_min_size(pos2(x0, y), vec2(full.right() - x0, 36.0));
-        let items: [(&str, Option<usize>); 2] = [("Summary", None), ("Network", Some(conns.len()))];
+        let items: [(&str, Option<usize>); 2] = [(t("Summary"), None), (t("Network"), Some(conns.len()))];
         if let Some(t) = widgets::tab_bar(ui, tabs_rect, &pal, &items, self.proc.details_tab, None) {
             self.proc.details_tab = t;
         }
@@ -1561,8 +1615,8 @@ impl App {
                 let res_h = 156.0;
                 let shown_conns = conns.len().min(6);
                 let net_h = 18.0 + 22.0 + 30.0 + shown_conns.max(1) as f32 * 34.0 + 16.0;
-                let path_text = r.path.clone().unwrap_or_else(|| if r.pid <= 4 { "\u{2014}".into() } else { "Access denied".into() });
-                let cmd_text = r.command_line.clone().unwrap_or_else(|| if r.pid <= 4 { "\u{2014}".into() } else { "Access denied".into() });
+                let path_text = r.path.clone().unwrap_or_else(|| if r.pid <= 4 { "\u{2014}".into() } else { t("Access denied").to_string() });
+                let cmd_text = r.command_line.clone().unwrap_or_else(|| if r.pid <= 4 { "\u{2014}".into() } else { t("Access denied").to_string() });
                 let code_h = |t: &str| 20.0 + (p.layout(t.to_string(), theme::mono(12.0), pal.text_code(), (aside_w - 44.0 - 52.0).max(20.0)).size().y + 20.0).clamp(40.0, 150.0);
                 let (path_h, cmd_h) = (code_h(&path_text), code_h(&cmd_text));
                 let kv_h = facts.len() as f32 * 28.0;
@@ -1579,7 +1633,8 @@ impl App {
                 let spark_w = (main_w - 44.0 - 3.0 * 20.0) / 4.0;
                 // Placed by the time of each sample (#210), as is the span in the title.
                 let sel_clock = self.proc.sel_times.clock();
-                let inner = kit::section_card(&p, res, &pal, &format!("Resources \u{b7} last {}", sel_span(spark_w, self.proc.sel_cpu.as_ref(), sel_clock, interval)), "");
+                let res_span = span_label(&sel_span(spark_w, self.proc.sel_cpu.as_ref(), sel_clock, interval));
+                let inner = kit::section_card(&p, res, &pal, &tf("Resources \u{b7} last {}", &[&res_span]), "");
                 let cols = kit::hsplit(inner, &[1.0; 4], 20.0);
                 let cpu_txt = format!("{:.1}", self.shown_cpu(r.cpu_pct, logical));
                 let mem_txt = format_bytes(r.private_working_set as f64);
@@ -1607,10 +1662,10 @@ impl App {
                 // Connections.
                 let net = Rect::from_min_size(pos2(main.left(), res.bottom() + 16.0), vec2(main_w, net_h));
                 let inner = kit::section_card(&p, net, &pal, "Network connections", "");
-                let link = p.text(pos2(net.right() - 22.0, net.top() + 14.0), Align2::RIGHT_TOP, "Network tab \u{2192}", theme::ui(13.0), st.info);
+                let link = p.ttext(pos2(net.right() - 22.0, net.top() + 14.0), Align2::RIGHT_TOP, "Network tab \u{2192}", theme::ui(13.0), st.info);
                 let link_resp = ui.interact(link.expand(4.0), ui.scope_id().with("proc-net-link"), Sense::click());
                 if link_resp.hovered() {
-                    p.text(link.right_top(), Align2::RIGHT_TOP, "Network tab \u{2192}", theme::ui(13.0), theme::lighten(st.info, 0.25));
+                    p.ttext(link.right_top(), Align2::RIGHT_TOP, "Network tab \u{2192}", theme::ui(13.0), theme::lighten(st.info, 0.25));
                 }
                 if link_resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     go_network = true;
@@ -1621,7 +1676,7 @@ impl App {
                 }
                 if conns.is_empty() {
                     let text = if loading_conns { "Reading connection tables\u{2026}" } else { "No network connections" };
-                    p.text(pos2(inner.left(), inner.top() + 30.0 + 17.0), Align2::LEFT_CENTER, text, theme::ui(13.0), pal.text_faint);
+                    p.ttext(pos2(inner.left(), inner.top() + 30.0 + 17.0), Align2::LEFT_CENTER, text, theme::ui(13.0), pal.text_faint);
                 }
                 for (k, cn) in conns.iter().take(6).enumerate() {
                     let ry = inner.top() + 30.0 + k as f32 * 34.0;
@@ -1642,12 +1697,12 @@ impl App {
                     } else {
                         (st.warn, Dot::Half)
                     };
-                    widgets::status_text(&p, pos2(xs[3], cy), cn.state_name(), color, dot);
+                    widgets::status_text(&p, pos2(xs[3], cy), t(cn.state_name()), color, dot);
                 }
 
                 // Facts.
                 let inner = kit::section_card(&p, aside, &pal, "About this process", "");
-                let items: Vec<(String, String, bool, Option<Color32>)> = facts.iter().map(|f| (f.0.to_string(), f.1.clone(), f.2, f.3)).collect();
+                let items: Vec<(String, String, bool, Option<Color32>)> = facts.iter().map(|f| (t(f.0).to_string(), f.1.clone(), f.2, f.3)).collect();
                 let bottom = kit::kv_grid(&p, Rect::from_min_size(inner.min, vec2(inner.width(), kv_h + 1.0)), &pal, &items, 104.0, 28.0);
                 if let (Some((name, key)), Some(row)) = (&parent, facts.iter().position(|f| f.0 == "Parent")) {
                     let label_w = widgets::text_width(&p, &format!("{name} ({})", r.parent_pid), theme::mono(12.0));
@@ -1680,8 +1735,8 @@ impl App {
         let started = started_text(r.create_time, SystemTime::now());
         let kind = if r.has_window { "App" } else { "Background" };
         let ty = match r.user.as_deref() {
-            Some(u) if !u.is_empty() => format!("{kind} \u{b7} runs as {u}"),
-            _ => kind.to_string(),
+            Some(u) if !u.is_empty() => tf("{} \u{b7} runs as {}", &[&t(kind), &u]),
+            _ => t(kind).to_string(),
         };
         let parent_text = match (r.parent_pid, parent) {
             (0, _) => dash(),
@@ -1689,18 +1744,22 @@ impl App {
             (pid, None) => format!("({pid})"),
         };
         let caps = self.caps.proc;
-        let threads = if caps.handles { format!("{} \u{b7} {} {}", r.threads, r.handles, process::handles_word()) } else { r.threads.to_string() };
+        let threads = if caps.handles { format!("{} \u{b7} {} {}", r.threads, r.handles, t(process::handles_word())) } else { r.threads.to_string() };
+        let priority = td(&priority_text(r)).into_owned();
+        let noun = if group_n == 1 { tf("{} process", &[&group_n]) } else { tf("{} processes", &[&group_n]) };
+        let working_set = format_bytes(r.working_set as f64);
+        let peak = format_bytes(r.peak_working_set as f64);
         let mut facts = vec![
-            ("App", format!("{group} \u{b7} {group_n} process{}", if group_n == 1 { "" } else { "es" }), false, None),
+            ("App", format!("{group} \u{b7} {noun}"), false, None),
             ("Parent", parent_text, true, parent.map(|_| st.info)),
             ("Started", started, true, None),
             ("Type", ty, false, None),
-            ("Priority", priority_text(r), false, None),
+            ("Priority", priority, false, None),
             ("Threads", threads, true, None),
-            ("Status", r.status.label().to_string(), false, None),
+            ("Status", t(r.status.label()).to_string(), false, None),
             ("Architecture", if r.arch.is_empty() { dash() } else { r.arch.to_string() }, false, None),
             ("CPU", format!("{:.1}% \u{b7} {}", self.shown_cpu(r.cpu_pct, logical), format_cpu_time(r.cpu_time)), true, None),
-            ("Working set", format!("{} (peak {})", format_bytes(r.working_set as f64), format_bytes(r.peak_working_set as f64)), true, None),
+            ("Working set", tf("{} (peak {})", &[&working_set, &peak]), true, None),
             ("Commit", format_bytes(r.commit as f64), true, None),
             ("Page faults", r.page_faults.to_string(), true, None),
             ("Session", r.session_id.to_string(), true, None),
@@ -1742,11 +1801,11 @@ impl App {
                     } else {
                         st.warn
                     };
-                    TableCell::new(c.state_name()).dot(color)
+                    TableCell::new(t(c.state_name())).dot(color)
                 }
                 _ => {
                     let s = c.scope();
-                    TableCell::new(s).color(if s == "Internet" { st.info } else { pal.text_dim })
+                    TableCell::new(t(s)).color(if s == "Internet" { st.info } else { pal.text_dim })
                 }
             }
         };
@@ -1905,9 +1964,9 @@ impl PCol {
     }
     fn title(self, span: &str) -> String {
         match self {
-            PCol::Data(c) => c.title().to_string(),
-            PCol::CpuTrend => format!("CPU \u{b7} {span}"),
-            PCol::MemTrend => format!("Mem \u{b7} {span}"),
+            PCol::Data(c) => t(c.title()).to_string(),
+            PCol::CpuTrend => tf("CPU \u{b7} {}", &[&span_label(span)]),
+            PCol::MemTrend => tf("Mem \u{b7} {}", &[&span_label(span)]),
         }
     }
     fn width(self, saved: &std::collections::BTreeMap<String, u32>) -> f32 {
@@ -2118,7 +2177,7 @@ fn cell_ui(ui: &mut egui::Ui, r: &ProcessRow, pc: PCol, pal: &Palette, cx: CellC
                 x = br.right() + 8.0;
             }
             if eco {
-                p.with_clip_rect(rect).text(pos2(x, cy), Align2::LEFT_CENTER, "eco", theme::ui(11.0), pal.text_faint);
+                p.with_clip_rect(rect).ttext(pos2(x, cy), Align2::LEFT_CENTER, "eco", theme::ui(11.0), pal.text_faint);
             }
         }
         PCol::Data(Column::Pid) => {
@@ -2126,20 +2185,20 @@ fn cell_ui(ui: &mut egui::Ui, r: &ProcessRow, pc: PCol, pal: &Palette, cx: CellC
             ui.painter().text(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, text, font, color);
         }
         PCol::Data(Column::Status) if cx.exited => {
-            ui.painter().with_clip_rect(rect).text(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, "Exited", theme::ui(13.0), cx.st.danger_text);
+            ui.painter().with_clip_rect(rect).ttext(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, "Exited", theme::ui(13.0), cx.st.danger_text);
         }
         PCol::Data(Column::Status) => {
             let p = ui.painter().with_clip_rect(rect);
             match r.status {
                 Status::Running => {
-                    p.text(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, r.status.label(), theme::ui(13.0), if child { pal.text_faint } else { pal.text_dim });
+                    p.ttext(pos2(rect.left() + 10.0, cy), Align2::LEFT_CENTER, r.status.label(), theme::ui(13.0), if child { pal.text_faint } else { pal.text_dim });
                 }
                 Status::NotResponding => {
                     widgets::chip(&p, pos2(rect.left() + 8.0, cy), r.status.label(), cx.st.danger_text, Some(Icon::Octagon));
                 }
                 Status::Suspended => {
                     widgets::draw_icon(&p, Rect::from_center_size(pos2(rect.left() + 17.0, cy), vec2(12.0, 12.0)), Icon::Pause, pal.text_faint);
-                    p.text(pos2(rect.left() + 29.0, cy), Align2::LEFT_CENTER, r.status.label(), theme::ui(13.0), pal.text_faint);
+                    p.ttext(pos2(rect.left() + 29.0, cy), Align2::LEFT_CENTER, r.status.label(), theme::ui(13.0), pal.text_faint);
                 }
             }
         }
@@ -2184,9 +2243,10 @@ fn cell_text(r: &ProcessRow, c: Column, cx: &CellCtx<'_>) -> String {
 /// indentation. Only live processes are exported: the rows from index `live` on (exited processes
 /// still listed for a moment) are left out.
 #[allow(clippy::too_many_arguments)]
-fn csv_of(rows: &[ProcessRow], live: usize, entries: &[Entry], agg: &HashMap<usize, Agg>, cols: &[PCol], per_core: bool, logical: usize, net_off: bool, span: &str) -> String {
+fn csv_of(rows: &[ProcessRow], live: usize, entries: &[Entry], agg: &HashMap<usize, Agg>, cols: &[PCol], per_core: bool, logical: usize, net_off: bool, _span: &str) -> String {
     let data: Vec<Column> = cols.iter().filter_map(|c| if let PCol::Data(c) = c { Some(*c) } else { None }).collect();
-    let header: Vec<String> = cols.iter().filter(|c| !c.is_trend()).map(|c| c.title(span)).collect();
+    // The export keeps the columns' English names whatever the UI language ([`Column::title`]).
+    let header: Vec<String> = data.iter().map(|c| c.title().to_string()).collect();
     let mut lines = Vec::new();
     for e in entries {
         if let Entry::Row { idx, depth, kids, open } = e {
@@ -2210,7 +2270,7 @@ fn chevron(ui: &mut egui::Ui, r: &ProcessRow, pal: &Palette, center: egui::Pos2,
 }
 
 pub fn cell(r: &ProcessRow, c: Column) -> String {
-    let denied = || if r.pid <= 4 { String::new() } else { "Access denied".to_string() };
+    let denied = || if r.pid <= 4 { String::new() } else { t("Access denied").to_string() };
     match c {
         Column::Name => r.name.clone(),
         Column::Pid => r.pid.to_string(),
@@ -2289,12 +2349,12 @@ fn action_menu(ui: &mut egui::Ui, r: &ProcessRow, caps: &process::ProcCaps, svc:
             out = Some(MenuPick::Do(action));
         }
     }
-    let eff_off = format!("{}: turn off", process::efficiency_word());
+    let eff_off = tf("{}: turn off", &[&t(process::efficiency_word())]);
     if caps.efficiency && kit::menu_item(ui, if r.efficiency { &eff_off } else { process::efficiency_word() }, None, false) {
         out = Some(MenuPick::Do(Action::Efficiency(!r.efficiency)));
     }
     ui.separator();
-    ui.menu_button(RichText::new("Set priority").font(theme::ui(13.0)), |ui| {
+    ui.menu_button(RichText::new(t("Set priority")).font(theme::ui(13.0)), |ui| {
         for p in Priority::ALL.into_iter().filter(|p| Action::SetPriority(*p).supported(caps)) {
             if kit::menu_item(ui, p.label(), None, false) {
                 out = Some(MenuPick::Do(Action::SetPriority(p)));
@@ -2305,7 +2365,7 @@ fn action_menu(ui: &mut egui::Ui, r: &ProcessRow, caps: &process::ProcCaps, svc:
         out = Some(MenuPick::Affinity);
     }
     if caps.signals {
-        ui.menu_button(RichText::new("Send signal").font(theme::ui(13.0)), |ui| {
+        ui.menu_button(RichText::new(t("Send signal")).font(theme::ui(13.0)), |ui| {
             for s in process::Signal::ALL {
                 if kit::menu_item(ui, &s.label(), None, false) {
                     out = Some(MenuPick::Do(Action::Signal(s)));
@@ -2339,7 +2399,7 @@ fn action_menu(ui: &mut egui::Ui, r: &ProcessRow, caps: &process::ProcCaps, svc:
     if caps.dump && ui.add_enabled_ui(r.pid != 0 && r.pid != std::process::id(), |ui| kit::menu_item(ui, "Create dump file", None, false)).inner {
         out = Some(MenuPick::Dump);
     }
-    ui.menu_button(RichText::new("Copy").font(theme::ui(13.0)), |ui| {
+    ui.menu_button(RichText::new(t("Copy")).font(theme::ui(13.0)), |ui| {
         let copy = |ui: &mut egui::Ui, label: &str, text: String| {
             if kit::menu_item(ui, label, None, false) {
                 ui.ctx().copy_text(text);

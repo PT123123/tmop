@@ -2,7 +2,7 @@
 # Writes the Scoop manifest (bucket/tmop.json) for a release to stdout:
 #   packaging/scoop/manifest.sh <tag> <sha256 of the windows-x64 zip> <sha256 of the windows-arm64 zip>
 # The release workflow commits the output to bucket/tmop.json, so that
-#   scoop bucket add tmop https://github.com/tekikaito/tmop && scoop install tmop
+#   scoop bucket add tmop https://github.com/PT123123/tmop && scoop install tmop
 # installs the newest release. Scoop's own `checkver`/`autoupdate` keep working on the result.
 set -eu
 [ $# -eq 3 ] || { echo "usage: $0 <tag> <sha256 x64> <sha256 arm64>" >&2; exit 2; }
@@ -14,12 +14,12 @@ for sha in "$x64" "$arm64"; do
     printf '%s' "$sha" | grep -Eq '^[0-9a-f]{64}$' || { echo "not a SHA-256: $sha" >&2; exit 2; }
 done
 version=${tag#v}
-base=https://github.com/tekikaito/tmop/releases/download
+base=https://github.com/PT123123/tmop/releases/download
 cat <<MANIFEST
 {
     "version": "$version",
     "description": "Task Manager OverPowered: a skinnable task manager and system monitor",
-    "homepage": "https://tekikaito.github.io/tmop/",
+    "homepage": "https://pt123123.github.io/tmop/",
     "license": "GPL-3.0-only",
     "notes": [
         "TMOP keeps its settings in %LOCALAPPDATA%\\\\TMOP, so they survive updates and uninstalls.",
@@ -43,7 +43,7 @@ cat <<MANIFEST
         ]
     ],
     "checkver": {
-        "github": "https://github.com/tekikaito/tmop"
+        "github": "https://github.com/PT123123/tmop"
     },
     "autoupdate": {
         "architecture": {

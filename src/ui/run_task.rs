@@ -82,7 +82,7 @@ impl App {
                 Ok(Ok(Outcome::Started(_))) => {
                     let what = ui_state.text.trim().to_string();
                     ui_state.close();
-                    self.status = format!("Started {what}");
+                    self.status = crate::i18n::tf("Started {}", &[&what]);
                     return;
                 }
                 // The permission prompt was declined: not an error, the dialog stays as it was.
@@ -93,7 +93,7 @@ impl App {
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
-                    ui_state.error = Some("The program could not be started.".into());
+                    ui_state.error = Some(crate::i18n::t("The program could not be started.").into());
                     ui_state.job = None;
                 }
             }
@@ -115,8 +115,8 @@ impl App {
         let st = theme::status(pal);
         let busy = ui_state.job.is_some();
         let lead = match platform::OS {
-            Os::Windows => "Type the name of a program, folder, document or Internet address, and Windows opens it for you.",
-            _ => "Type a program and its arguments. It starts without a shell: quotes group words, but nothing is expanded.",
+            Os::Windows => crate::i18n::t("Type the name of a program, folder, document or Internet address, and Windows opens it for you."),
+            _ => crate::i18n::t("Type a program and its arguments. It starts without a shell: quotes group words, but nothing is expanded."),
         };
         let mut answer = None;
         let mut browse = false;
@@ -126,7 +126,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let browse_w = 96.0;
-                let field = ui.add_enabled_ui(!busy, |ui| mono_input(ui, &mut ui_state.text, "Program or file", (ui.available_width() - browse_w - 8.0).max(120.0), pal)).inner;
+                let field = ui.add_enabled_ui(!busy, |ui| mono_input(ui, &mut ui_state.text, crate::i18n::t("Program or file"), (ui.available_width() - browse_w - 8.0).max(120.0), pal)).inner;
                 if ui_state.focus {
                     field.request_focus();
                     ui_state.focus = false;
@@ -141,10 +141,11 @@ impl App {
             });
             if caps.run_task_admin {
                 ui.add_space(10.0);
-                ui.add_enabled(!busy, egui::Checkbox::new(&mut ui_state.admin, theme::button_text("Run as administrator")));
+                ui.add_enabled(!busy, egui::Checkbox::new(&mut ui_state.admin, theme::button_text(crate::i18n::t("Run as administrator"))));
             }
-            if let Some(note) = elevation_note(ui_state.elevated, caps.run_task_admin && ui_state.admin) {
+            if elevation_note(ui_state.elevated, caps.run_task_admin && ui_state.admin).is_some() {
                 ui.add_space(6.0);
+                let note = crate::i18n::tf("TMOP runs as {}, so the new task will too.", &[&crate::i18n::td(platform::elevation_word())]);
                 ui.label(egui::RichText::new(note).font(theme::ui(12.0)).color(st.warn));
             }
             if let Some(e) = &ui_state.error {
@@ -153,7 +154,7 @@ impl App {
             }
             ui.add_space(10.0);
             if busy {
-                ui.label(egui::RichText::new("Starting\u{2026}").font(theme::ui(13.0)).color(pal.text_faint));
+                ui.label(egui::RichText::new(crate::i18n::t("Starting\u{2026}")).font(theme::ui(13.0)).color(pal.text_faint));
             } else {
                 answer = kit::dialog_buttons(ui, pal, &[DialogButton::Secondary("Cancel"), DialogButton::Primary("OK")]).map(|i| i == 1);
             }
@@ -166,7 +167,7 @@ impl App {
             }
         }
         if browse {
-            let d = kit::FileDialog { save: false, title: "Browse".into(), filter: ("All files".into(), "*".into()), file_name: String::new(), owner: ui_state.owner };
+            let d = kit::FileDialog { save: false, title: crate::i18n::t("Browse").into(), filter: (crate::i18n::t("All files").into(), "*".into()), file_name: String::new(), owner: ui_state.owner };
             ui_state.browse = Some(kit::file_dialog(d));
         }
         match answer {
@@ -174,7 +175,7 @@ impl App {
             Some(true) => {
                 let line = ui_state.text.trim().to_string();
                 if line.is_empty() {
-                    ui_state.error = Some("Type the program, file or address to open.".into());
+                    ui_state.error = Some(crate::i18n::t("Type the program, file or address to open.").into());
                     ui_state.focus = true;
                 } else {
                     let admin = caps.run_task_admin && ui_state.admin;
@@ -189,7 +190,7 @@ impl App {
                             ui_state.error = None;
                             ui_state.job = Some(rx);
                         }
-                        Err(_) => ui_state.error = Some("The program could not be started.".into()),
+                        Err(_) => ui_state.error = Some(crate::i18n::t("The program could not be started.").into()),
                     }
                 }
             }

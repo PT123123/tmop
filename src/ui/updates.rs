@@ -89,7 +89,7 @@ fn install(release: &Release, progress: Arc<Mutex<(u64, u64)>>) -> Result<PathBu
 
 #[cfg(not(windows))]
 fn install(_: &Release, _: Arc<Mutex<(u64, u64)>>) -> Result<PathBuf, String> {
-    Err("TMOP updates itself only on Windows".into())
+    Err(crate::i18n::t("TMOP updates itself only on Windows").into())
 }
 
 /// The rows in Settings → General. Returns true when a setting changed.
@@ -104,7 +104,7 @@ pub fn settings_rows(ui: &mut egui::Ui, pal: &Palette, general: &mut General, u:
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
         ui.add_enabled_ui(!busy, |ui| now = Button::new("Check now").size(ButtonSize::Medium).icon(Icon::Refresh).show(ui, pal).clicked());
-        let text = if busy { "Asking GitHub\u{2026}".to_string() } else { u.result.clone().unwrap_or_default() };
+        let text = if busy { crate::i18n::t("Asking GitHub\u{2026}").to_string() } else { u.result.clone().unwrap_or_default() };
         if !text.is_empty() {
             note(ui, pal, &text);
         }
@@ -123,7 +123,7 @@ fn update_source_row(ui: &mut egui::Ui, pal: &Palette, general: &mut General) ->
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-        ui.label(RichText::new("Update source").font(theme::ui(13.0)).color(pal.text));
+        ui.label(RichText::new(crate::i18n::t("Update source")).font(theme::ui(13.0)).color(pal.text));
         let edit = widgets::text_edit(egui::TextEdit::singleline(&mut general.update_repo).hint_text(update::RELEASE_REPO).desired_width(220.0 + 8.0).font(theme::mono(12.0)), true);
         changed = ui.add(edit).changed();
         if !general.update_repo.trim().is_empty() && Button::ghost("Reset").size(ButtonSize::Small).show(ui, pal).clicked() {
@@ -133,11 +133,11 @@ fn update_source_row(ui: &mut egui::Ui, pal: &Palette, general: &mut General) ->
     });
     let entry = general.update_repo.trim();
     let text = if entry.is_empty() {
-        format!("The GitHub repository (owner/name) TMOP takes updates from. Empty: {}, which this copy was released from. Only enter a fork you trust: TMOP installs what it publishes.", update::RELEASE_REPO)
+        crate::i18n::tf("The GitHub repository (owner/name) TMOP takes updates from. Empty: {}, which this copy was released from. Only enter a fork you trust: TMOP installs what it publishes.", &[&update::RELEASE_REPO])
     } else if update::valid_repo(entry) {
-        format!("Updates come from github.com/{entry}. Only enter a fork you trust: TMOP installs what it publishes.")
+        crate::i18n::tf("Updates come from github.com/{}. Only enter a fork you trust: TMOP installs what it publishes.", &[&entry])
     } else {
-        format!("Not a GitHub repository (owner/name), so updates come from {}.", update::RELEASE_REPO)
+        crate::i18n::tf("Not a GitHub repository (owner/name), so updates come from {}.", &[&update::RELEASE_REPO])
     };
     hint(ui, pal, &text);
     if changed {
@@ -164,8 +164,8 @@ impl App {
                     self.settings.general.update_last_check = update::now_secs();
                     self.settings_dirty = true;
                     u.result = Some(match found {
-                        Some(r) => format!("TMOP {} is available.", r.version),
-                        None => format!("TMOP {} is the newest version.", update::current_version()),
+                        Some(r) => crate::i18n::tf("TMOP {} is available.", &[&r.version]),
+                        None => crate::i18n::tf("TMOP {} is the newest version.", &[&update::current_version()]),
                     });
                     if let Some(r) = found {
                         if (u.manual || r.tag != self.settings.general.update_skipped) && !u.install.is_loading() {
@@ -175,7 +175,7 @@ impl App {
                         }
                     }
                 }
-                Some(Err(e)) => u.result = Some(format!("Update check failed: {e}")),
+                Some(Err(e)) => u.result = Some(crate::i18n::tf("Update check failed: {}", &[&e])),
                 None => {}
             }
         }
@@ -189,7 +189,7 @@ impl App {
                 Ok(_) => self.quit(ctx),
                 Err(e) => {
                     self.updates.offer = None;
-                    self.status = format!("TMOP is updated; start it again to use the new version ({e})");
+                    self.status = crate::i18n::tf("TMOP is updated; start it again to use the new version ({})", &[&e]);
                 }
             }
         }
@@ -213,32 +213,39 @@ impl App {
             Method::Nix | Method::SystemPackage => vec![DialogButton::Ghost("Skip this version"), DialogButton::Primary("Later")],
         };
         let answer = kit::dialog(ctx, "update-available", |ui| {
-            let body = format!("You have TMOP {}. What's new:", update::current_version());
-            kit::dialog_header(ui, pal, Some((Icon::Refresh, accent)), &format!("TMOP **{}** is available", release.version), &body);
+            let body = crate::i18n::tf("You have TMOP {}. What's new:", &[&update::current_version()]);
+            let title = crate::i18n::tf("TMOP **{}** is available", &[&release.version]);
+            kit::dialog_header(ui, pal, Some((Icon::Refresh, accent)), &title, &body);
             ui.add_space(10.0);
             egui::Frame::new().fill(pal.card).corner_radius(6).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
                 egui::ScrollArea::vertical().max_height(240.0).auto_shrink([false, true]).show_029(ui, [false, true], |ui| {
-                    let text = if notes.is_empty() { "This release has no notes." } else { notes.as_str() };
+                    let text = if notes.is_empty() { crate::i18n::t("This release has no notes.").to_string() } else { notes.clone() };
                     ui.label(RichText::new(text).font(theme::ui(13.0)).color(pal.text_dim));
                 });
             });
             ui.add_space(6.0);
-            ui.hyperlink_to(RichText::new("Open the release page").font(theme::ui(13.0)), &release.page);
+            ui.hyperlink_to(RichText::new(crate::i18n::t("Open the release page")).font(theme::ui(13.0)), &release.page);
+            let hint = method.instructions(&release.repo);
+            let instructions = crate::i18n::td(&hint);
             if let Some(cmd) = method.command(&release.repo) {
                 ui.add_space(8.0);
-                ui.label(RichText::new(method.instructions(&release.repo)).font(theme::ui(13.0)).color(pal.text));
+                ui.label(RichText::new(instructions.as_ref()).font(theme::ui(13.0)).color(pal.text));
                 ui.label(RichText::new(cmd).font(theme::mono(12.0)).color(pal.text));
             } else if method.hint_only() {
                 ui.add_space(8.0);
-                ui.label(RichText::new(method.instructions(&release.repo)).font(theme::ui(13.0)).color(pal.text));
+                ui.label(RichText::new(instructions.as_ref()).font(theme::ui(13.0)).color(pal.text));
             }
             if installing {
                 ui.add_space(8.0);
-                let text = if total > 0 { format!("Downloading TMOP {} ({} of {} MB)\u{2026}", release.version, mb(done), mb(total)) } else { format!("Downloading TMOP {}\u{2026}", release.version) };
+                let text = if total > 0 {
+                    crate::i18n::tf("Downloading TMOP {} ({} of {} MB)\u{2026}", &[&release.version, &mb(done), &mb(total)])
+                } else {
+                    crate::i18n::tf("Downloading TMOP {}\u{2026}", &[&release.version])
+                };
                 ui.label(RichText::new(text).font(theme::ui(13.0)).color(pal.text_dim));
             } else if let Some(e) = &error {
                 ui.add_space(8.0);
-                ui.label(RichText::new(format!("The update failed: {e}")).font(theme::ui(13.0)).color(theme::status(pal).warn));
+                ui.label(RichText::new(crate::i18n::tf("The update failed: {}", &[&e])).font(theme::ui(13.0)).color(theme::status(pal).warn));
             }
             ui.add_space(12.0);
             ui.add_enabled_ui(!installing, |ui| kit::dialog_buttons(ui, pal, &buttons)).inner
@@ -259,7 +266,7 @@ impl App {
                 Method::Nix | Method::SystemPackage => self.updates.offer = None,
                 Method::InstallCommand | Method::Homebrew | Method::Scoop => {
                     ctx.copy_text(method.command(&release.repo).unwrap_or_default());
-                    self.status = "Update command copied: paste it in a terminal".into();
+                    self.status = crate::i18n::t("Update command copied: paste it in a terminal").into();
                     self.updates.offer = None;
                 }
             },

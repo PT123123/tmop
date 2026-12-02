@@ -1,7 +1,7 @@
 {
     "version": "0.23.0",
     "description": "Task Manager OverPowered: a skinnable task manager and system monitor",
-    "homepage": "https://tekikaito.github.io/tmop/",
+    "homepage": "https://pt123123.github.io/tmop/",
     "license": "GPL-3.0-only",
     "notes": [
         "TMOP keeps its settings in %LOCALAPPDATA%\\TMOP, so they survive updates and uninstalls.",
@@ -9,11 +9,11 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/tekikaito/tmop/releases/download/v0.23.0/TMOP-v0.23.0-windows-x64.zip",
+            "url": "https://github.com/PT123123/tmop/releases/download/v0.23.0/TMOP-v0.23.0-windows-x64.zip",
             "hash": "e391cd158e859ec0c4fbdba65ef1f33a69905a9bc5ff515a1c431497b77108f3"
         },
         "arm64": {
-            "url": "https://github.com/tekikaito/tmop/releases/download/v0.23.0/TMOP-v0.23.0-windows-arm64.zip",
+            "url": "https://github.com/PT123123/tmop/releases/download/v0.23.0/TMOP-v0.23.0-windows-arm64.zip",
             "hash": "eb4e15812126a528cc090daad7adef2e979dd0aae0ec627fe76f117344097bcb"
         }
     },
@@ -25,15 +25,15 @@
         ]
     ],
     "checkver": {
-        "github": "https://github.com/tekikaito/tmop"
+        "github": "https://github.com/PT123123/tmop"
     },
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "https://github.com/tekikaito/tmop/releases/download/v$version/TMOP-v$version-windows-x64.zip"
+                "url": "https://github.com/PT123123/tmop/releases/download/v$version/TMOP-v$version-windows-x64.zip"
             },
             "arm64": {
-                "url": "https://github.com/tekikaito/tmop/releases/download/v$version/TMOP-v$version-windows-arm64.zip"
+                "url": "https://github.com/PT123123/tmop/releases/download/v$version/TMOP-v$version-windows-arm64.zip"
             }
         },
         "hash": {

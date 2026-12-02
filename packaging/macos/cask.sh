@@ -1,8 +1,8 @@
 #!/bin/sh
 # Writes the Homebrew cask for a release to stdout:
 #   packaging/macos/cask.sh <tag> <sha256 of TMOP-<tag>-macos-universal.zip>
-# The release workflow publishes it to the tap tekikaito/homebrew-tmop, so that
-#   brew install tekikaito/tmop/tmop
+# The release workflow publishes it to the tap PT123123/homebrew-tmop, so that
+#   brew install PT123123/tmop/tmop
 # installs TMOP and `brew upgrade` keeps it current.
 set -eu
 [ $# -eq 2 ] || { echo "usage: $0 <tag> <sha256>" >&2; exit 2; }
@@ -16,10 +16,10 @@ cask "tmop" do
   version "$version"
   sha256 "$sha"
 
-  url "https://github.com/tekikaito/tmop/releases/download/v#{version}/TMOP-v#{version}-macos-universal.zip"
+  url "https://github.com/PT123123/tmop/releases/download/v#{version}/TMOP-v#{version}-macos-universal.zip"
   name "TMOP"
   desc "Task Manager OverPowered: skinnable system monitor"
-  homepage "https://tekikaito.github.io/tmop/"
+  homepage "https://pt123123.github.io/tmop/"
 
   livecheck do
     url :url

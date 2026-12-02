@@ -100,9 +100,9 @@ impl App {
         match spawned {
             Ok(_) => {
                 self.elevated_job = Some(rx);
-                self.status = format!("Waiting for {} authorization\u{2026}", crate::platform::elevation_word());
+                self.status = crate::i18n::tf("Waiting for {} authorization\u{2026}", &[&crate::i18n::td(crate::platform::elevation_word())]);
             }
-            Err(e) => self.status = format!("could not start the elevated action: {e}"),
+            Err(e) => self.status = crate::i18n::tf("could not start the elevated action: {}", &[&e]),
         }
     }
 
@@ -124,7 +124,7 @@ impl App {
     /// and several GB); [`App::dump_dialog`] reports where it went, or why it failed.
     pub(super) fn start_dump(&mut self, ctx: &egui::Context, row: &ProcessRow) {
         if self.dump_job.is_some() {
-            self.status = "A memory dump is already being written".into();
+            self.status = crate::i18n::t("A memory dump is already being written").into();
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
@@ -140,9 +140,9 @@ impl App {
         match spawned {
             Ok(_) => {
                 self.dump_job = Some((name.clone(), rx));
-                self.status = format!("Writing a memory dump of {name}\u{2026}");
+                self.status = crate::i18n::tf("Writing a memory dump of {}\u{2026}", &[&name]);
             }
-            Err(e) => self.status = format!("{name}: could not start the dump: {e}"),
+            Err(e) => self.status = crate::i18n::tf("{}: could not start the dump: {}", &[&name, &e]),
         }
     }
 
@@ -151,7 +151,7 @@ impl App {
         if let Some((name, rx)) = &self.dump_job {
             match rx.try_recv() {
                 Ok(Ok(path)) => {
-                    self.status = format!("Memory dump of {name} saved to {}", path.display());
+                    self.status = crate::i18n::tf("Memory dump of {} saved to {}", &[&name, &path.display().to_string()]);
                     self.dump_done = Some((name.clone(), path));
                     self.dump_job = None;
                 }
@@ -163,7 +163,7 @@ impl App {
                     ctx.request_repaint_after(std::time::Duration::from_millis(250));
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.status = format!("{name}: the dump stopped unexpectedly");
+                    self.status = crate::i18n::tf("{}: the dump stopped unexpectedly", &[&name]);
                     self.dump_job = None;
                 }
             }
@@ -173,7 +173,11 @@ impl App {
         let mut answer = None;
         kit::dialog(ctx, "dump-done", |ui| {
             ui.spacing_mut().item_spacing.y = 18.0;
-            kit::dialog_header(ui, pal, Some((Icon::Check, st.ok)), &format!("Dump of **{name}** saved"), &format!("{}\n\nIt holds the whole memory of the process, so treat it as private.", path.display()));
+            let (title, body) = (
+                crate::i18n::tf("Dump of **{}** saved", &[&name]),
+                crate::i18n::tf("{}\n\nIt holds the whole memory of the process, so treat it as private.", &[&path.display().to_string()]),
+            );
+            kit::dialog_header(ui, pal, Some((Icon::Check, st.ok)), &title, &body);
             answer = kit::dialog_buttons(ui, pal, &[DialogButton::Secondary("Close"), DialogButton::Primary("Show in folder")]);
         });
         if answer.is_none() && key_once(ctx, egui::Key::Escape) {
@@ -182,7 +186,7 @@ impl App {
         match answer {
             Some(1) => {
                 if let Err(e) = crate::platform::reveal(path) {
-                    self.status = format!("could not open the folder: {e}");
+                    self.status = crate::i18n::tf("could not open the folder: {}", &[&e]);
                 }
                 self.dump_done = None;
             }
@@ -209,19 +213,23 @@ impl App {
                     let cpu: f32 = members.iter().map(|m| m.cpu_pct).sum();
                     let windows = members.iter().filter(|m| m.has_window).count();
                     let system = members.iter().filter(|m| process::is_system_account(m.user.as_deref())).count();
-                    kit::dialog_header(
-                        ui,
-                        pal,
-                        Some((Icon::Octagon, st.danger)),
-                        &format!("End {app} and all **{n} processes**?"),
-                        &format!("Every {app} window closes at once. Unsaved data in those processes is lost."),
+                    let (title, body) = (
+                        crate::i18n::tf("End {} and all **{} processes**?", &[&app, &n]),
+                        crate::i18n::tf("Every {} window closes at once. Unsaved data in those processes is lost.", &[&app]),
                     );
+                    kit::dialog_header(ui, pal, Some((Icon::Octagon, st.danger)), &title, &body);
                     let frees = format!("{} \u{b7} {}", format_bytes(mem as f64), cpu_text(cpu));
-                    let open = format!("{windows} window{}", if windows == 1 { "" } else { "s" });
-                    let sys = if system == 0 { "None affected".to_string() } else { format!("{system} process{}", if system == 1 { "" } else { "es" }) };
+                    let open = if windows == 1 { crate::i18n::tf("{} window", &[&windows]) } else { crate::i18n::tf("{} windows", &[&windows]) };
+                    let sys = if system == 0 {
+                        crate::i18n::t("None affected").to_string()
+                    } else if system == 1 {
+                        crate::i18n::tf("{} process", &[&system])
+                    } else {
+                        crate::i18n::tf("{} processes", &[&system])
+                    };
                     kit::fact_box(ui, pal, &[("Frees about", &frees, Some(st.ok)), ("Open windows", &open, None), ("System processes", &sys, (system > 0).then_some(st.warn))]);
-                    let only = format!("End only {} ({})", row.name, row.pid);
-                    let all = format!("End all {n} processes");
+                    let only = crate::i18n::tf("End only {} ({})", &[&row.name, &row.pid]);
+                    let all = crate::i18n::tf("End all {} processes", &[&n]);
                     answer = match kit::dialog_buttons(ui, pal, &[DialogButton::Ghost("Cancel"), DialogButton::Secondary(&only), DialogButton::Danger(&all)]) {
                         Some(0) => Some(Answer::Cancel),
                         Some(1) => Some(Answer::OnlyRoot),
@@ -230,16 +238,14 @@ impl App {
                     };
                 }
                 Confirm::EndTask => {
-                    kit::dialog_header(
-                        ui,
-                        pal,
-                        Some((Icon::Octagon, st.danger)),
-                        &format!("End **{}**?", row.name),
-                        &format!("{} (PID {}) is closed at once. Unsaved data in it is lost.", row.name, row.pid),
+                    let (title, body) = (
+                        crate::i18n::tf("End **{}**?", &[&row.name]),
+                        crate::i18n::tf("{} (PID {}) is closed at once. Unsaved data in it is lost.", &[&row.name, &row.pid]),
                     );
+                    kit::dialog_header(ui, pal, Some((Icon::Octagon, st.danger)), &title, &body);
                     let frees = format!("{} \u{b7} {}", format_bytes(row.private_working_set as f64), cpu_text(row.cpu_pct));
                     kit::fact_box(ui, pal, &[("Frees about", &frees, Some(st.ok))]);
-                    let end = format!("End {}", row.name);
+                    let end = crate::i18n::tf("End {}", &[&row.name]);
                     answer = match kit::dialog_buttons(ui, pal, &[DialogButton::Ghost("Cancel"), DialogButton::Danger(&end)]) {
                         Some(0) => Some(Answer::Cancel),
                         Some(_) => Some(Answer::Confirm),
@@ -247,14 +253,12 @@ impl App {
                     };
                 }
                 Confirm::Elevate => {
-                    let retry = format!("Retry as {}", crate::platform::elevation_word());
-                    kit::dialog_header(
-                        ui,
-                        pal,
-                        Some((Icon::Shield, st.warn)),
-                        &format!("**{}** needs {} rights", row.name, crate::platform::elevation_word()),
-                        &format!("{}. {retry} asks for a password (pkexec) and runs only this one action.", p.question),
+                    let retry = crate::i18n::tf("Retry as {}", &[&crate::i18n::td(crate::platform::elevation_word())]);
+                    let (title, body) = (
+                        crate::i18n::tf("**{}** needs {} rights", &[&row.name, &crate::i18n::td(crate::platform::elevation_word())]),
+                        crate::i18n::tf("{}. {} asks for a password (pkexec) and runs only this one action.", &[&p.question, &retry]),
                     );
+                    kit::dialog_header(ui, pal, Some((Icon::Shield, st.warn)), &title, &body);
                     answer = match kit::dialog_buttons(ui, pal, &[DialogButton::Secondary("Cancel"), DialogButton::Primary(&retry)]) {
                         Some(0) => Some(Answer::Cancel),
                         Some(_) => Some(Answer::Confirm),
@@ -262,9 +266,19 @@ impl App {
                     };
                 }
                 Confirm::Efficiency | Confirm::Realtime => {
-                    let (title, body) = split_question(&p.question);
+                    let (title, body) = match &p.kind {
+                        Confirm::Efficiency => (
+                            crate::i18n::tf("Turn on {} for {}?", &[&crate::i18n::td(process::efficiency_word()), &row.name]),
+                            crate::i18n::t("It lowers its priority and may make it less responsive.").to_string(),
+                        ),
+                        _ => {
+                            let q = crate::i18n::td(&p.question);
+                            let (a, b) = split_question(&q);
+                            (a.to_string(), b.to_string())
+                        }
+                    };
                     let warn: Color32 = st.warn;
-                    kit::dialog_header(ui, pal, Some((Icon::Alert, warn)), title, body);
+                    kit::dialog_header(ui, pal, Some((Icon::Alert, warn)), &title, &body);
                     answer = match kit::dialog_buttons(ui, pal, &[DialogButton::Secondary("Cancel"), DialogButton::Primary("Continue")]) {
                         Some(0) => Some(Answer::Cancel),
                         Some(_) => Some(Answer::Confirm),

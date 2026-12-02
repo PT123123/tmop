@@ -1,9 +1,9 @@
 #!/bin/sh
 # Installs or updates TMOP for the current user on Linux (x86_64, aarch64) or macOS. Run:
 #
-#   curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh
-#   curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh -s -- --appimage
-#   curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh -s -- --uninstall
+#   curl -fsSL https://pt123123.github.io/tmop/install.sh | sh
+#   curl -fsSL https://pt123123.github.io/tmop/install.sh | sh -s -- --appimage
+#   curl -fsSL https://pt123123.github.io/tmop/install.sh | sh -s -- --uninstall
 #
 # It downloads the newest release from GitHub and checks its SHA-256. No root permission is
 # needed and nothing outside your home folder is touched.
@@ -25,12 +25,12 @@
 
 set -eu
 
-REPO=tekikaito/tmop
+REPO=PT123123/tmop
 BASE_URL=${TMOP_INSTALL_BASE_URL:-https://github.com/$REPO/releases/latest/download}
 # HTTPS only, redirects included; a test URL may also be http:// or file://.
 PROTO='=https'
 [ -z "${TMOP_INSTALL_BASE_URL:-}" ] || PROTO='=https,http,file'
-BUNDLE_ID=io.github.tekikaito.tmop
+BUNDLE_ID=io.github.PT123123.tmop
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'tmop install: %s\n' "$*" >&2; exit 1; }
@@ -314,7 +314,7 @@ main() {
             if [ -n "$uninstall" ]; then macos_uninstall; else need curl; macos_install; fi
             ;;
         *)
-            fail "this installer is for Linux and macOS. On Windows, see https://tekikaito.github.io/tmop/"
+            fail "this installer is for Linux and macOS. On Windows, see https://pt123123.github.io/tmop/"
             ;;
     esac
 }

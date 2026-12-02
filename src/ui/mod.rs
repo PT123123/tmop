@@ -6,6 +6,7 @@ pub mod apps_page;
 pub mod bench_page;
 pub mod chrome;
 pub mod connections_page;
+pub mod cores;
 pub mod csv;
 pub mod disk_cleanup;
 pub mod disk_delete;
@@ -169,23 +170,23 @@ impl Page {
     }
     pub fn title(self) -> &'static str {
         match self {
-            Page::Summary => "Summary",
-            Page::Performance => "Performance",
-            Page::Processes => "Processes",
-            Page::Docker => "Docker",
-            Page::SystemInfo => "System Info",
-            Page::AppHistory => "App history",
-            Page::StartupApps => "Startup apps",
-            Page::Users => "Users",
-            Page::Services => "Services",
-            Page::PowerFreq => "Power & Freq",
-            Page::FlightRecorder => "Flight Recorder",
-            Page::Connections => "Connections",
-            Page::InstalledApps => "Installed Apps",
-            Page::Drivers => crate::pro::drivers::DRIVERS_TITLE,
-            Page::DiskSpace => "Disk Space",
-            Page::Benchmarks => "Benchmarks",
-            Page::Settings => "Settings",
+            Page::Summary => crate::i18n::t("Summary"),
+            Page::Performance => crate::i18n::t("Performance"),
+            Page::Processes => crate::i18n::t("Processes"),
+            Page::Docker => crate::i18n::t("Docker"),
+            Page::SystemInfo => crate::i18n::t("System Info"),
+            Page::AppHistory => crate::i18n::t("App history"),
+            Page::StartupApps => crate::i18n::t("Startup apps"),
+            Page::Users => crate::i18n::t("Users"),
+            Page::Services => crate::i18n::t("Services"),
+            Page::PowerFreq => crate::i18n::t("Power & Freq"),
+            Page::FlightRecorder => crate::i18n::t("Flight Recorder"),
+            Page::Connections => crate::i18n::t("Connections"),
+            Page::InstalledApps => crate::i18n::t("Installed Apps"),
+            Page::Drivers => crate::i18n::t(crate::pro::drivers::DRIVERS_TITLE),
+            Page::DiskSpace => crate::i18n::t("Disk Space"),
+            Page::Benchmarks => crate::i18n::t("Benchmarks"),
+            Page::Settings => crate::i18n::t("Settings"),
         }
     }
     pub fn icon(self) -> Icon {
@@ -212,23 +213,23 @@ impl Page {
     /// Short name under the rail icon.
     pub fn rail_label(self) -> &'static str {
         match self {
-            Page::Summary => "Summary",
-            Page::Performance => "Perform.",
-            Page::Processes => "Processes",
-            Page::Docker => "Docker",
-            Page::SystemInfo => "System",
-            Page::AppHistory => "History",
-            Page::StartupApps => "Startup",
-            Page::Users => "Users",
-            Page::Services => "Services",
-            Page::PowerFreq => "Power",
-            Page::FlightRecorder => "Recorder",
-            Page::Connections => "Connect.",
-            Page::InstalledApps => "Apps",
-            Page::Drivers => crate::pro::drivers::DRIVERS_RAIL,
-            Page::DiskSpace => "Disk",
-            Page::Benchmarks => "Bench",
-            Page::Settings => "Settings",
+            Page::Summary => crate::i18n::t("Summary"),
+            Page::Performance => crate::i18n::t("Perform."),
+            Page::Processes => crate::i18n::t("Processes"),
+            Page::Docker => crate::i18n::t("Docker"),
+            Page::SystemInfo => crate::i18n::t("System"),
+            Page::AppHistory => crate::i18n::t("History"),
+            Page::StartupApps => crate::i18n::t("Startup"),
+            Page::Users => crate::i18n::t("Users"),
+            Page::Services => crate::i18n::t("Services"),
+            Page::PowerFreq => crate::i18n::t("Power"),
+            Page::FlightRecorder => crate::i18n::t("Recorder"),
+            Page::Connections => crate::i18n::t("Connect."),
+            Page::InstalledApps => crate::i18n::t("Apps"),
+            Page::Drivers => crate::i18n::t(crate::pro::drivers::DRIVERS_RAIL),
+            Page::DiskSpace => crate::i18n::t("Disk"),
+            Page::Benchmarks => crate::i18n::t("Bench"),
+            Page::Settings => crate::i18n::t("Settings"),
         }
     }
     /// The pages with a keyboard shortcut: the key that opens the page when pressed with Ctrl
@@ -279,13 +280,13 @@ impl Device {
     }
     pub fn title(self) -> &'static str {
         match self {
-            Device::Cpu => "CPU",
-            Device::Memory => "Memory",
-            Device::Disk => "Disk",
-            Device::Network => "Network",
-            Device::Gpu => "GPU",
-            Device::Thermal => "Thermals",
-            Device::Docker => "Docker",
+            Device::Cpu => crate::i18n::t("CPU"),
+            Device::Memory => crate::i18n::t("Memory"),
+            Device::Disk => crate::i18n::t("Disk"),
+            Device::Network => crate::i18n::t("Network"),
+            Device::Gpu => crate::i18n::t("GPU"),
+            Device::Thermal => crate::i18n::t("Thermals"),
+            Device::Docker => crate::i18n::t("Docker"),
         }
     }
 }
@@ -582,6 +583,7 @@ fn main_hwnd(cc: &eframe::CreationContext<'_>) -> isize {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings, status: String, launch: Launch) -> Self {
         let popout_only = launch.popout_only;
+        crate::i18n::set_language(crate::i18n::Language::from_setting(&settings.general.application_language));
         let settings_maximized = settings.window.maximized;
         let display_font = install_display_font(&cc.egui_ctx, &settings.appearance.display_font);
         let ctx = cc.egui_ctx.clone();

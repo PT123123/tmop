@@ -1,14 +1,20 @@
 //! Texture cache of process / file icons, extracted on a worker thread.
 
 use eframe::egui::{self, TextureHandle, TextureId, TextureOptions};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
 type Done = Arc<Mutex<Vec<(String, Option<crate::pro::icons::IconImage>)>>>;
 
+/// Icons kept at once. A long-running TMOP sees programs come and go, and every extracted
+/// image is a texture; without a bound that grows for as long as the app stays open.
+const ICON_KEEP: usize = 256;
+
 pub struct IconCache {
     textures: HashMap<String, Option<TextureHandle>>,
+    /// Insertion order of `textures`, oldest first, for the cap.
+    order: VecDeque<String>,
     pending: HashSet<String>,
     tx: Option<Sender<String>>,
     done: Done,
@@ -34,7 +40,7 @@ impl IconCache {
                 ctx.request_repaint();
             }
         });
-        Self { textures: HashMap::new(), pending: HashSet::new(), tx: spawned.ok().map(|_| tx), done }
+        Self { textures: HashMap::new(), order: VecDeque::new(), pending: HashSet::new(), tx: spawned.ok().map(|_| tx), done }
     }
 
     /// Uploads finished icons. Call once per frame.
@@ -43,6 +49,14 @@ impl IconCache {
         for (path, img) in items {
             self.pending.remove(&path);
             let tex = img.map(|i| ctx.load_texture(format!("icon:{path}"), super::theme::color_image_unmultiplied([i.size, i.size], &i.rgba), TextureOptions::LINEAR));
+            if self.textures.len() >= ICON_KEEP {
+                while let Some(old) = self.order.pop_front() {
+                    if self.textures.remove(&old).is_some() {
+                        break;
+                    }
+                }
+            }
+            self.order.push_back(path.clone());
             self.textures.insert(path, tex);
         }
     }

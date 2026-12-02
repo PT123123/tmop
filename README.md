@@ -1,9 +1,9 @@
 # TMOP — Task Manager OverPowered
 
-[![CI](https://github.com/tekikaito/tmop/actions/workflows/ci.yml/badge.svg)](https://github.com/tekikaito/tmop/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/tekikaito/tmop)](https://github.com/tekikaito/tmop/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/tekikaito/tmop/total)](https://github.com/tekikaito/tmop/releases)
-[![License: GPL-3.0](https://img.shields.io/github/license/tekikaito/tmop)](LICENSE)
+[![CI](https://github.com/PT123123/tmop/actions/workflows/ci.yml/badge.svg)](https://github.com/PT123123/tmop/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/PT123123/tmop)](https://github.com/PT123123/tmop/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/PT123123/tmop/total)](https://github.com/PT123123/tmop/releases)
+[![License: GPL-3.0](https://img.shields.io/github/license/PT123123/tmop)](LICENSE)
 ![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)
 
 **TMOP is a free task manager and system monitor for Windows, Linux and macOS.** Processes with a tree view, per-core CPU, graphics card, disks, a Docker page and skins, and no telemetry.
@@ -18,19 +18,19 @@ needs no installer.
 |---|---|---|
 | ![TMOP's Summary page on Windows](docs/screenshots/summary.png) | ![TMOP's Summary page on Linux, light theme](docs/screenshots/linux-summary-light.png) | ![TMOP's Summary page on macOS](docs/screenshots/macos-summary.png) |
 
-**[Download TMOP](https://tekikaito.github.io/tmop/)** · [All install options](#get-tmop) ·
-[Release notes](https://github.com/tekikaito/tmop/releases)
+**[Download TMOP](https://pt123123.github.io/tmop/)** · [All install options](#get-tmop) ·
+[Release notes](https://github.com/PT123123/tmop/releases)
 
 Install with one command (run it again to update):
 
 ```powershell
 # Windows, in PowerShell
-irm https://tekikaito.github.io/tmop/install.ps1 | iex
+irm https://pt123123.github.io/tmop/install.ps1 | iex
 ```
 
 ```sh
 # Linux and macOS, in a terminal
-curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh
+curl -fsSL https://pt123123.github.io/tmop/install.sh | sh
 ```
 
 ## Why TMOP
@@ -97,7 +97,7 @@ check off on the Docker page's *Engine* tab). A Docker engine downloads only wha
 
 ## Get TMOP
 
-**[Download TMOP](https://tekikaito.github.io/tmop/)**: the page picks the right file for your
+**[Download TMOP](https://pt123123.github.io/tmop/)**: the page picks the right file for your
 computer. Or install it with one command, which also keeps it up to date when you run it again.
 
 ### Windows 10 and 11
@@ -105,7 +105,7 @@ computer. Or install it with one command, which also keeps it up to date when yo
 In PowerShell:
 
 ```powershell
-irm https://tekikaito.github.io/tmop/install.ps1 | iex
+irm https://pt123123.github.io/tmop/install.ps1 | iex
 ```
 
 That puts TMOP in the Start menu, and you remove it in *Settings → Apps*. No administrator
@@ -114,7 +114,7 @@ permission is needed.
 Or, if you use [Scoop](https://scoop.sh):
 
 ```powershell
-scoop bucket add tmop https://github.com/tekikaito/tmop
+scoop bucket add tmop https://github.com/PT123123/tmop
 scoop install tmop
 ```
 
@@ -126,7 +126,7 @@ installs its own copy.
 
 To download it by hand instead:
 
-1. Open the **[release page](https://github.com/tekikaito/tmop/releases/latest)**.
+1. Open the **[release page](https://github.com/PT123123/tmop/releases/latest)**.
 2. Under **Assets**, click **`TMOP-windows-x64.exe`**.
    (Only if your PC has an ARM processor, for example a Snapdragon laptop, take
    `TMOP-windows-arm64.exe` instead. Not sure? Choose x64.)
@@ -154,7 +154,7 @@ visuals there (it redraws when new data arrives) and lets Mesa use at most 4 thr
 In a terminal:
 
 ```sh
-curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh
+curl -fsSL https://pt123123.github.io/tmop/install.sh | sh
 ```
 
 That puts `tmop` in `~/.local/bin`, adds TMOP to your applications menu with its icon, and
@@ -166,7 +166,7 @@ the AppImage instead of the plain program.
 <summary>Linux: download by hand, packages and requirements</summary>
 
 To download it by hand instead, take one of these from the
-**[release page](https://github.com/tekikaito/tmop/releases/latest)** (`arm64` for ARM computers
+**[release page](https://github.com/PT123123/tmop/releases/latest)** (`arm64` for ARM computers
 such as a Raspberry Pi with a 64-bit system, `x64` for everything else):
 
 - **`TMOP-linux-x64.AppImage`**: one file. Make it executable (*Properties → Allow executing file
@@ -190,14 +190,14 @@ Wayland.
 #### Nix and NixOS (x86_64 and ARM64)
 
 ```sh
-nix run github:tekikaito/tmop
+nix run github:PT123123/tmop
 ```
 
 The flake builds TMOP from source, so the first run compiles for a few minutes. To keep it, add
-`inputs.tmop.url = "github:tekikaito/tmop";` to your flake and put
+`inputs.tmop.url = "github:PT123123/tmop";` to your flake and put
 `inputs.tmop.packages.${pkgs.stdenv.hostPlatform.system}.default` in
 `environment.systemPackages` (NixOS) or `home.packages` (home-manager); that also adds the menu
-entry and icons. Updates come from `nix flake update tmop` (or `nix run github:tekikaito/tmop --refresh`),
+entry and icons. Updates come from `nix flake update tmop` (or `nix run github:PT123123/tmop --refresh`),
 not from the app: its update dialog only shows these commands.
 
 What was tested: CI builds the flake on x86_64 and ARM64 Linux and runs the result's `--version`
@@ -209,7 +209,7 @@ has not been seen on NixOS yet, so the graphics drivers and Wayland/X11 there ar
 In Terminal:
 
 ```sh
-curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh
+curl -fsSL https://pt123123.github.io/tmop/install.sh | sh
 ```
 
 That puts TMOP.app in `~/Applications` (the *Applications* folder in your home folder) and checks
@@ -218,7 +218,7 @@ the download's SHA-256. Apps installed this way start without the "could not ver
 Or, if you use [Homebrew](https://brew.sh):
 
 ```sh
-brew install tekikaito/tmop/tmop
+brew install PT123123/tmop/tmop
 ```
 
 That puts TMOP.app in `/Applications`, also without the prompt, and `brew upgrade` keeps it up to
@@ -229,7 +229,7 @@ date. Use either Homebrew or the install command, not both: each installs its ow
 <summary>macOS: download by hand, and if macOS blocks it</summary>
 
 To download it by hand instead, take **`TMOP-macos-universal.dmg`** from the
-**[release page](https://github.com/tekikaito/tmop/releases/latest)**, open it and drag TMOP onto
+**[release page](https://github.com/PT123123/tmop/releases/latest)**, open it and drag TMOP onto
 *Applications*. One app runs on Apple Silicon and Intel Macs.
 
 **macOS says "Apple could not verify TMOP is free of malware"?** TMOP isn't notarized by Apple,
@@ -419,7 +419,7 @@ command also expects the fork's GitHub Pages site with `install.sh`).
   - Windows: remove TMOP in *Settings → Apps → Installed apps* (that also hands Ctrl+Shift+Esc
     back to Task Manager).
   - Linux and macOS: remove it with
-    `curl -fsSL https://tekikaito.github.io/tmop/install.sh | sh -s -- --uninstall`.
+    `curl -fsSL https://pt123123.github.io/tmop/install.sh | sh -s -- --uninstall`.
     It removes exactly the files it installed.
 - **Installed with Scoop (Windows)?** Update with `scoop update tmop`: TMOP does not replace
   its own exe there, its update dialog shows that command (with a Copy command button). Remove with
@@ -474,4 +474,4 @@ command also expects the fork's GitHub Pages site with `install.sh`).
   TMOG or its makers.
 - Free and open source under the [GPL-3.0](LICENSE) license. To build it yourself, install
   [Rust](https://rustup.rs) and run `cargo build --release`.
-- If TMOP is useful to you, a [star on GitHub](https://github.com/tekikaito/tmop) helps others find it.
+- If TMOP is useful to you, a [star on GitHub](https://github.com/PT123123/tmop) helps others find it.

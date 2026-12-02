@@ -31,7 +31,7 @@ pub const DEFAULT_CONTEXT: &str = "tmop";
 /// (the release workflow passes `github.repository`, so a fork's builds use the fork).
 pub const RELEASE_REPO: &str = match option_env!("TMOP_RELEASE_REPO") {
     Some(r) if !r.is_empty() => r,
-    _ => "tekikaito/tmop",
+    _ => "PT123123/tmop",
 };
 
 /// Test-only overrides read from the environment (see the module doc of each field).
