@@ -414,16 +414,29 @@ fn main() -> eframe::Result<()> {
     tmop::platform::raise_open_files_limit();
     settings::migrate_legacy_dir();
     let (mut settings, status) = settings::load_or_import();
-    // In tray mode one TMOP sits in the tray: a plain second start (or one with only `--page=`)
-    // brings it to the front, and a `--tray` start at sign-in only tells it that it is there,
-    // over the Task Manager pipe. A start with other arguments runs as a copy of its own
-    // (`tray::hand_off_message`). An elevated start replaces a TMOP that is not elevated.
-    // An older TMOP (0.20.x) holds the same pipe and cannot be told apart from this one: it
-    // treats any message as "come to the front" and an unknown page id as Summary, so it is
-    // brought forward and a `--tray` start or `--exit` does not do what it does here.
+    // Single instance: a normal start has already asked the running copy to exit above. This
+    // hand-off over the Task Manager pipe now only serves starts that raced the takeover (and
+    // the Task Manager launches handled before it): in tray mode a plain second start (or one
+    // with only `--page=`) brings it to the front, and a `--tray` start at sign-in only tells
+    // it that it is there. An older TMOP (0.20.x) holds the same pipe and cannot be told apart
+    // from this one: it treats any message as "come to the front" and an unknown page id as
+    // Summary, so it is brought forward and a `--tray` start or `--exit` does not do what it
+    // does here.
     let mut replacing = tmop::tray::is_replacing(&args, |n| std::env::var_os(n));
     // Not for the programs this TMOP starts (Run new task, a later update of its own).
     std::env::remove_var(tmop::tray::REPLACING_ENV);
+    // One TMOP at a time: a normal window start asks the running copy to exit and takes its
+    // place (see `single_instance`). The lock is held until this process ends. A screenshot
+    // run and the popout-only window are tools that run next to the user's TMOP.
+    let _instance = if popout_only || launch.shot.is_some() {
+        None
+    } else {
+        let (instance, asked) = tmop::single_instance::take_over(replacing);
+        if asked {
+            replacing = true;
+        }
+        instance
+    };
     // A screenshot run is never handed over and has no part in tray mode (see `App::new`).
     if settings.tray.keep_running && !popout_only && !replacing && launch.shot.is_none() && tmop::platform::Caps::get().tray {
         if let Some(message) = tmop::tray::hand_off_message(&args) {

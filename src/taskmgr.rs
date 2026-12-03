@@ -457,6 +457,12 @@ pub fn hand_off_start(message: &str, prefer_elevated: bool) -> HandOff {
     win::hand_off(message, prefer_elevated)
 }
 
+/// Asks a running TMOP of this user to exit, as `--exit` does. True when one heard it (it may
+/// still be saving its settings and closing Docker terminals).
+pub fn ask_to_exit() -> bool {
+    win::hand_off(crate::tray::EXIT_REQUEST, false) == HandOff::Delivered
+}
+
 /// Requests from later Task Manager launches, filled by a background listener.
 #[derive(Clone, Default)]
 pub struct Inbox(std::sync::Arc<std::sync::Mutex<Option<String>>>);

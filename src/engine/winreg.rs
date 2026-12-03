@@ -233,9 +233,18 @@ pub struct NamedMutex {
 impl NamedMutex {
     /// Creates `name`. Returns `None` when another handle already holds it.
     pub fn try_acquire(name: &str) -> Result<Option<NamedMutex>, String> {
+        Self::try_acquire_with(name, None)
+    }
+
+    /// [`try_acquire`] with a security descriptor. A descriptor with a medium label lets an
+    /// elevated copy and a start that is not elevated open the same name (see the pipe's SDDL
+    /// in [`crate::taskmgr`]), which the default descriptor of a high-integrity process does
+    /// not.
+    pub fn try_acquire_with(name: &str, security: Option<&SecurityAttributes>) -> Result<Option<NamedMutex>, String> {
         let w = wide(name);
-        // SAFETY: `w` is NUL-terminated and alive for the call.
-        let handle = unsafe { CreateMutexW(None, false, PCWSTR(w.as_ptr())) }.map_err(|e| format!("CreateMutexW failed: {e}"))?;
+        let attrs = security.map(|s| s.as_ptr() as *const SECURITY_ATTRIBUTES);
+        // SAFETY: `w` is NUL-terminated and alive for the call; the attributes outlive it.
+        let handle = unsafe { CreateMutexW(attrs, false, PCWSTR(w.as_ptr())) }.map_err(|e| format!("CreateMutexW failed: {e}"))?;
         let handle = Kernel(handle);
         // SAFETY: GetLastError has no preconditions; it is read right after the create call.
         if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
