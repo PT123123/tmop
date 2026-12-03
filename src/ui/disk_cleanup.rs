@@ -136,6 +136,20 @@ impl CleanupUi {
         }
     }
 
+    /// Drops the measured sizes and the handler list: the Disk Space page is left, and only
+    /// Summary stays resident. The next visit measures again; an open confirm dialog keeps its
+    /// assessed items.
+    pub fn release(&mut self) {
+        self.fixed = Loader::default();
+        self.tree_m = Loader::default();
+        self.vols = Loader::default();
+        self.started = false;
+        self.tree_for = None;
+        self.vols_dirty = true;
+        self.vols_only = None;
+        self.vols_checking.clear();
+    }
+
     /// A measurement or handler query is due or running, so a Clean up would act on stale sizes.
     pub fn measuring(&self, volcache: bool) -> bool {
         (volcache && self.vols_dirty) || self.vols.is_loading() || self.fixed.is_loading()

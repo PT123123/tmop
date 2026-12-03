@@ -491,6 +491,8 @@ pub struct App {
     /// What the alerts on the sampler thread read; kept current from the settings every frame.
     alert_cfg: std::sync::Arc<std::sync::Mutex<crate::alerts::Config>>,
     pub page: Page,
+    /// The page the previous frame was on: its page-only data is freed when the page changes.
+    last_page: Page,
     pub device: Device,
     pub popout_open: bool,
     popout_only: bool,
@@ -654,6 +656,7 @@ impl App {
             sampler,
             alert_cfg,
             page,
+            last_page: page,
             device,
             popout_open: popout_only || settings_popout_on,
             popout_only,
@@ -1378,7 +1381,7 @@ impl App {
         if snap.seq != self.last_seq {
             self.last_seq = snap.seq;
             self.last_sample_at = now;
-            self.recorder.docker = (self.docker.last_status == EngineStatus::Connected).then_some(self.docker.ui.snap.totals);
+            self.recorder.docker = if self.docker.last_status == EngineStatus::Connected { self.docker.totals() } else { None };
             self.recorder.on_sample(snap, rows);
             let interval = self.sample_interval.or_else(|| self.interval()).map(|d| d.as_secs_f64()).unwrap_or(1.0);
             let t = hist.times.back().map(|s| s.t);
@@ -1387,8 +1390,50 @@ impl App {
                 _ => interval,
             };
             self.last_sample_t = t;
-            self.pro.inv.history.update(rows, dt, interval);
+            match self.page {
+                Page::AppHistory => self.pro.inv.history.update(rows, dt, interval),
+                // The Users page graphs the accounts only; the per-application totals would just
+                // grow the history until the page is left.
+                Page::Users => self.pro.inv.history.update_users(rows, interval),
+                _ => {}
+            }
             self.perf.note_temperature(snap.thermal.max_c());
+        }
+    }
+
+    /// Frees the data of the page that was just left: Summary is the only page kept resident.
+    /// The page loads its data again when it is opened the next time.
+    fn release_page_when_changed(&mut self) {
+        if self.page != self.last_page {
+            let left = std::mem::replace(&mut self.last_page, self.page);
+            self.release_page(left);
+        }
+    }
+
+    fn release_page(&mut self, left: Page) {
+        match left {
+            // Summary's own state stays.
+            Page::Summary => {}
+            Page::Settings => self.font_list.release(),
+            Page::Performance => {
+                self.perf.release();
+                self.perf_docker.release();
+                self.docker.release_snap();
+                self.pro.cpu_details = None;
+            }
+            Page::Processes => {
+                self.proc.release();
+                // Its details Network tab and "Go to services" read these.
+                self.pro.conns.clear();
+                self.pro.inv.services.clear();
+            }
+            Page::Benchmarks => {
+                self.bench.unload();
+                self.bench_ui.table = table::TableState::default();
+            }
+            // The worker and its engine stay; the copies of its lists do not.
+            Page::Docker => self.docker.release_snap(),
+            _ => self.pro.release(left),
         }
     }
 
@@ -1412,11 +1457,18 @@ impl App {
         // The tables read their column orders from the context (see `table::sync_orders`).
         table::sync_orders(ctx, &mut self.settings.window.table_column_order);
         self.shortcuts(ctx);
+        self.release_page_when_changed();
         self.icons.poll(ctx);
         self.engine_poll();
         self.docker.poll(self.page == Page::Docker);
-        self.docker.refresh_snap();
-        self.refresh_docker_perf();
+        // Only the Docker page and its card on Performance read the snapshot: elsewhere the
+        // copy stays empty (the page release drops it), so the lists do not sit in memory.
+        if matches!(self.page, Page::Docker | Page::Performance) {
+            self.docker.refresh_snap();
+        }
+        if self.page == Page::Performance {
+            self.refresh_docker_perf();
+        }
         if (self.page == Page::Docker && !self.docker_visible()) || !self.page.supported(&self.caps) {
             self.page = Page::Summary;
         }

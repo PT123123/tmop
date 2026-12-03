@@ -296,6 +296,22 @@ impl DockerState {
         ui.last_stats_seq = s.stats_seq;
         ui.snap = snap_of(&s);
     }
+
+    /// Drops the copied engine lists and series: the Docker page and the Performance page are
+    /// both left, and only Summary stays resident. The next visit copies them again.
+    pub fn release_snap(&mut self) {
+        self.ui.snap = Snap::default();
+        // The worker may not publish again until the page is open: force the next copy.
+        self.ui.last_list_seq = 0;
+        self.ui.last_stats_seq = 0;
+    }
+
+    /// Container totals as of the worker's last publish, for the flight recorder's Docker
+    /// columns: read from the backend instead of keeping the page snapshot off the page.
+    pub fn totals(&self) -> Option<Totals> {
+        let b = self.backend.as_ref()?;
+        Some(lock(&b.shared).totals)
+    }
 }
 
 fn snap_of(s: &Shared) -> Snap {

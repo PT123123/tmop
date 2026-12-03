@@ -129,6 +129,32 @@ pub struct ProcState {
     model: Option<(ModelKey, std::sync::Arc<Model>)>,
 }
 
+impl ProcState {
+    /// Frees the per-process trends, the selected process's series and the table model: only
+    /// Summary stays resident. They are rebuilt when the page is opened again.
+    pub fn release(&mut self) {
+        self.expanded.clear();
+        self.expanded.shrink_to_fit();
+        self.collapsed.clear();
+        self.collapsed.shrink_to_fit();
+        self.show_all.clear();
+        self.show_all.shrink_to_fit();
+        self.sel_key = None;
+        self.sel_cpu = None;
+        self.sel_mem = None;
+        self.sel_disk = None;
+        self.sel_gpu = None;
+        self.sel_times = SampleStamps::default();
+        self.spark.clear();
+        self.spark.shrink_to_fit();
+        self.spark_times = SampleStamps::default();
+        self.conns_table = TableState::default();
+        self.highlights = Highlights::default();
+        self.filter_seen.clear();
+        self.model = None;
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Entry {
     Group(&'static str, usize),

@@ -160,8 +160,9 @@ impl AppHistory {
     }
 
     /// Pushes this sample's CPU use of every (account, session); the series cover about a minute
-    /// at `interval` seconds per sample.
-    fn update_users(&mut self, rows: &[ProcessRow], interval: f64) {
+    /// at `interval` seconds per sample. The Users page calls this alone: it does not need the
+    /// per-application totals.
+    pub fn update_users(&mut self, rows: &[ProcessRow], interval: f64) {
         let cap = (60.0 / interval.max(0.05)).round().clamp(10.0, 600.0) as usize;
         let mut sums: HashMap<(String, u32), f32> = HashMap::new();
         for r in rows.iter().filter(|r| r.pid != 0) {

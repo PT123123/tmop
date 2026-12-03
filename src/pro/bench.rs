@@ -234,6 +234,14 @@ impl Bench {
         self.history.clear();
         let _ = save_results(&results_path(), &self.history);
     }
+
+    /// Drops the loaded results without touching the saved file: the page reloads them when it
+    /// is opened again (only Summary stays resident).
+    pub fn unload(&mut self) {
+        self.history.clear();
+        self.history.shrink_to_fit();
+        self.loaded = false;
+    }
 }
 
 fn set_progress(shared: &Mutex<Shared>, f: impl FnOnce(&mut Progress)) {

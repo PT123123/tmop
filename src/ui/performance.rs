@@ -80,6 +80,16 @@ impl PerfState {
             self.thermal_peak = Some((t, format!("{h:02}:{m:02}")));
         }
     }
+
+    /// Frees the page's own series: only Summary stays resident. They are rebuilt when the
+    /// page is opened again.
+    pub fn release(&mut self) {
+        self.top_spark.clear();
+        self.top_spark.shrink_to_fit();
+        self.top_times = SampleStamps::default();
+        self.gpu_overview_table = TableState::default();
+        self.gpu_table = None;
+    }
 }
 
 /// Docker series copied from the backend for the Performance page.
@@ -97,6 +107,13 @@ pub struct DockerPerfCache {
 impl Default for DockerPerfCache {
     fn default() -> Self {
         Self { stats_seq: 0, totals_cpu: Series::new(2), totals_mem: Series::new(2), per_container: Vec::new() }
+    }
+}
+
+impl DockerPerfCache {
+    /// Frees the copied Docker series (Performance page only).
+    pub fn release(&mut self) {
+        *self = Self::default();
     }
 }
 

@@ -7,6 +7,7 @@ use super::kit::{STAT_GAP, STAT_TILE_H};
 use super::table::TableState;
 use super::theme::{self, with_alpha, Palette};
 use super::widgets::{self, Button, ButtonKind, ButtonSize};
+use super::Page;
 use crate::pro::apps::App as InstalledApp;
 use crate::pro::connections::Conn;
 use crate::pro::diskspace::{DirFile, Scanner, Tree, Volume};
@@ -77,6 +78,62 @@ impl ProState {
     /// Version of the scan tree shown: scan generation and the deletions applied to it.
     pub fn disk_epoch(&self) -> u64 {
         self.disk_tree.as_ref().map(|(_, g)| *g).unwrap_or(0) << 20 | (self.disk_edits & 0xF_FFFF)
+    }
+
+    /// Frees the data a page loaded: only Summary stays resident. The next visit loads it again.
+    pub fn release(&mut self, page: Page) {
+        match page {
+            Page::SystemInfo => {
+                self.inv.sysinfo.clear();
+                self.inv.sysinfo_read_at = None;
+            }
+            // Both pages keep what the last sample saw; the next visit starts over.
+            Page::AppHistory | Page::Users => {
+                self.inv.history.reset();
+                self.inv.history.user_cpu.clear();
+                self.inv.history.user_cpu.shrink_to_fit();
+            }
+            Page::StartupApps => self.inv.startup.clear(),
+            Page::Services => {
+                self.inv.services.clear();
+                self.inv.svc_action.clear();
+                self.inv.svc_info = Default::default();
+            }
+            Page::Drivers => self.drivers.clear(),
+            Page::PowerFreq => self.power.clear(),
+            Page::Connections => self.conns.clear(),
+            Page::InstalledApps => {
+                self.apps.clear();
+                self.apps_sizes.clear();
+            }
+            Page::DiskSpace => self.release_disk(),
+            Page::FlightRecorder => {
+                self.recordings.clear();
+                self.recordings.shrink_to_fit();
+                self.recordings_listed = false;
+                self.playback = None;
+            }
+            _ => {}
+        }
+    }
+
+    /// Stops a scan in progress and drops the tree, the file lists and the measured sizes of Disk
+    /// Space. Delete dialogs and a delete running in the background stay (they are app-wide).
+    fn release_disk(&mut self) {
+        self.scanner.unload();
+        self.disk_tree = None;
+        self.disk_files = Loader::default();
+        self.disk_files_for = None;
+        self.disk_files_order = None;
+        self.disk_sub_order = Loader::default();
+        self.disk_sub_key = None;
+        self.disk_sub_ready = None;
+        self.disk_largest = None;
+        self.disk_cursor = 0;
+        self.disk_confirm_stop = false;
+        self.volumes.clear();
+        self.clean.release();
+        self.del.sel = Default::default();
     }
 }
 

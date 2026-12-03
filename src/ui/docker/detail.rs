@@ -195,6 +195,8 @@ impl DetailState {
         self.inspect.key.clear();
         self.inspect.text = None;
         self.inspect.error = None;
+        // The selected container's stats graphs are page data; the next selection builds them.
+        self.stats = StatsState::default();
         self.files.close(engine);
         self.files.key.clear();
     }

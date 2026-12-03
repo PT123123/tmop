@@ -579,6 +579,9 @@ pub struct ScanShared {
     pub(crate) progress: ScanProgress,
     pub(crate) tree: Option<Arc<Tree>>,
     pub(crate) generation: u64,
+    /// The page was left and the tree released: a scan still winding down publishes nothing
+    /// into it (the next start clears this).
+    released: bool,
 }
 
 #[derive(Default)]
@@ -598,6 +601,7 @@ impl Scanner {
             g.progress = ScanProgress { running: true, current: root.display().to_string(), ..Default::default() };
             g.tree = None;
             g.generation += 1;
+            g.released = false;
         }
         let cancel = self.cancel.clone();
         let _ = std::thread::Builder::new().name("tmop-diskspace".into()).spawn(move || scan(root, &shared, &cancel));
@@ -605,6 +609,20 @@ impl Scanner {
 
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// Stops a scan and drops the published tree: the Disk Space page is left, and only Summary
+    /// stays resident. A cancelled scan publishes no tree, so nothing comes back.
+    pub fn unload(&mut self) {
+        self.cancel();
+        if let Ok(mut g) = self.shared.lock() {
+            g.tree = None;
+            g.generation += 1;
+            g.released = true;
+            if !g.progress.running {
+                g.progress = ScanProgress::default();
+            }
+        }
     }
 
     pub fn progress(&self) -> ScanProgress {
@@ -668,8 +686,10 @@ impl<'a> Publisher<'a> {
             st.interval = PUBLISH_EVERY.max(cost * 10);
         }
         if let Ok(mut g) = self.shared.lock() {
-            g.tree = Some(tree);
-            g.generation += 1;
+            if !g.released {
+                g.tree = Some(tree);
+                g.generation += 1;
+            }
         }
         true
     }
@@ -686,7 +706,7 @@ impl<'a> Publisher<'a> {
             p.current = root;
         });
         if let Ok(mut g) = self.shared.lock() {
-            if tree.is_some() {
+            if tree.is_some() && !g.released {
                 g.tree = tree;
             }
             g.generation += 1;

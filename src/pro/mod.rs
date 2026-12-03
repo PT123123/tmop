@@ -108,6 +108,17 @@ impl<T: Send + 'static> Loader<T> {
         self.value.as_ref()
     }
 
+    /// Drops the loaded data: the page that showed it is left, and only Summary stays resident.
+    ///
+    /// The slot is replaced, so a worker that still finishes publishes into the old one and the
+    /// result is freed with it instead of staying in memory until the next load.
+    pub fn clear(&mut self) {
+        self.value = None;
+        self.loading = false;
+        self.loaded_at = None;
+        self.slot = Arc::new(Mutex::new(None));
+    }
+
     pub fn ok(&self) -> Option<&T> {
         self.value.as_ref().and_then(|r| r.as_ref().ok())
     }

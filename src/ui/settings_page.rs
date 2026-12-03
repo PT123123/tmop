@@ -118,6 +118,12 @@ pub struct FontList {
 }
 
 impl FontList {
+    /// Drops the listed families: the Settings page was left; the next visit lists them again.
+    pub fn release(&mut self) {
+        self.families = None;
+        self.pending = None;
+    }
+
     /// The installed families, or `None` while they are being listed (the first call starts that).
     fn get(&mut self, ctx: &egui::Context) -> Option<&[String]> {
         if self.families.is_none() {
