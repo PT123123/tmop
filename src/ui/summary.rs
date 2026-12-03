@@ -27,6 +27,16 @@ const RESOURCE_CARD_H: f32 = 163.0;
 const CONSUMER_ROW_H: f32 = 44.0;
 const EVENT_H: f32 = 46.0;
 
+/// Which number the top consumers are ranked by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ConsumerSort {
+    #[default]
+    Cpu,
+    Memory,
+    Disk,
+    Gpu,
+}
+
 /// State of the Summary page.
 #[derive(Default)]
 pub struct SummaryState {
@@ -41,6 +51,12 @@ pub struct SummaryState {
     /// App groups averaged over a few samples, in a calm order.
     /// Shared with the Performance page's top CPU consumers.
     pub(super) steady: health::Steady,
+    /// The metric the top consumers are ranked by (a clicked column header), and whether the
+    /// smallest comes first. CPU with the largest first is the calm order of [`health::Steady`].
+    consumer_sort: ConsumerSort,
+    consumer_asc: bool,
+    /// Only apps whose name (or image) contains this text are listed.
+    consumer_filter: String,
 }
 
 /// Where a click on the page leads, applied after the page is drawn.
@@ -82,7 +98,7 @@ impl App {
         let pal = fd.pal;
         let now = Instant::now();
         let groups = self.summary.steady.update(fd.snap.seq, app_groups(fd.rows, fd.show_self));
-        let busiest = groups.iter().find(|g| g.cpu > 0.0).map(|g| (g.name.clone(), g.cpu));
+        let busiest = groups.iter().filter(|g| g.cpu > 0.0).max_by(|a, b| a.cpu.total_cmp(&b.cpu)).map(|g| (g.name.clone(), g.cpu));
         let v = self.verdict(fd, busiest, now);
         let area = ui.max_rect();
         if let (true, Some([hi, mid, edge])) = (v.pressure, pal.backdrop) {
@@ -90,7 +106,8 @@ impl App {
             let panel = egui::Rect::from_min_max(area.min - vec2(8.0, 12.0), area.max + vec2(32.0, 36.0));
             widgets::fill_radial_backdrop(ui.painter(), panel, mix(hi, theme::RED, 0.25), mid, edge);
         }
-        let n_rows = ((area.height() - 540.0) / CONSUMER_ROW_H).floor().clamp(4.0, 6.0) as usize;
+        // The shorter hero leaves room for a longer list; very short windows scroll.
+        let n_rows = ((area.height() - 440.0) / CONSUMER_ROW_H).floor().clamp(6.0, 12.0) as usize;
         let mut go = None;
         egui::ScrollArea::vertical().id_salt("summary-scroll").auto_shrink([false, false]).show_029(ui, [false, true], |ui| {
             let top = ui.cursor().min;
@@ -193,14 +210,15 @@ impl App {
 
     // ------------------------------------------------------------------ hero
 
-    /// The health hero. Returns its height.
+    /// The health hero: the verdict in one compact banner. Returns its height. The per-resource
+    /// numbers are on the cards just below, so the hero leaves them out.
     #[allow(clippy::too_many_arguments)]
     fn hero(&self, ui: &mut egui::Ui, fd: &FrameData<'_>, x: f32, y: f32, w: f32, v: &Verdict, go: &mut Option<Go>) -> f32 {
         let pal = fd.pal;
         let st = theme::status(&pal);
         let h = &v.health;
         let p = ui.painter().clone();
-        let (pad_x, pad_y, ring) = (36.0, 28.0, 150.0);
+        let (pad_x, pad_y, badge) = (28.0, 18.0, 56.0);
         let inner_w = w - 2.0 * pad_x;
         let key_color = level_color(&st, h.level);
         // What the button does.
@@ -212,42 +230,24 @@ impl App {
             _ => (crate::i18n::t("What is my PC doing? \u{2192}").to_string(), false),
         };
         let bw = widgets::text_width(&p, &label, theme::semibold(13.0)) + 40.0;
-        let wide = inner_w - ring - 36.0 - bw - 36.0 >= 320.0;
-        let text_w = if wide { inner_w - ring - 36.0 - bw - 36.0 } else { (inner_w - ring - 36.0).max(200.0) };
+        let wide = inner_w - badge - 24.0 - bw - 32.0 >= 300.0;
+        let text_w = if wide { inner_w - badge - 24.0 - bw - 32.0 } else { (inner_w - badge - 24.0).max(200.0) };
 
-        // Headline with the key word highlighted, the detail and the legend.
+        // Headline with the key word highlighted, and the one sentence below it.
         let headline = crate::i18n::td(&h.headline);
         let emphasis = crate::i18n::td(h.emphasis);
         let (pre, em, post) = match headline.find(emphasis.as_ref()) {
             Some(i) => (&headline[..i], &headline[i..i + emphasis.len()], &headline[i + emphasis.len()..]),
             None => (headline.as_ref(), "", ""),
         };
-        let h1 = rich(&p, &[(pre, theme::light(44.0), pal.text), (em, theme::ui(44.0), key_color), (post, theme::light(44.0), pal.text)], text_w, 46.0);
+        let h1 = rich(&p, &[(pre, theme::light(30.0), pal.text), (em, theme::ui(30.0), key_color), (post, theme::light(30.0), pal.text)], text_w, 32.0);
         let detail = crate::i18n::prose(&h.detail);
-        let para = rich(&p, &[(detail.as_str(), theme::ui(15.0), pal.text_dim)], text_w.min(580.0), 22.5);
+        let para = rich(&p, &[(detail.as_str(), theme::ui(14.0), pal.text_dim)], text_w.min(720.0), 20.5);
         // Room for two lines either way, so the card does not change height when the detail wraps.
-        let para_h = para.size().y.max(2.0 * 22.5);
-        let cpu_c = ring_color(&st, pal.accent, v.levels[0]);
-        let mem_c = ring_color(&st, fd.metric("memory"), v.levels[1]);
-        let disk_c = ring_color(&st, fd.metric("disk"), v.levels[2]);
-        let gpu_c = ring_color(&st, fd.metric("gpu"), v.levels[3]);
-        let s = fd.snap;
-        let gpu_text = if s.gpu.available { format!("GPU {:.0}%", fd.smooth.gpu) } else { "GPU \u{2014}".to_string() };
-        let items = [
-            (format!("CPU {:.0}%", fd.smooth.cpu), cpu_c, v.levels[0]),
-            (crate::i18n::tf("Memory {}%", &[&format!("{:.0}", fd.smooth.memory)]), mem_c, v.levels[1]),
-            (crate::i18n::tf("Disk {}%", &[&format!("{:.0}", fd.smooth.disk)]), disk_c, v.levels[2]),
-            (gpu_text, gpu_c, v.levels[3]),
-        ];
-        let font = theme::ui(12.0);
-        let widths: Vec<f32> = items.iter().map(|(t, _, l)| 16.0 + widgets::text_width(&p, t, font.clone()) + if *l == Level::Good { 0.0 } else { 14.0 }).collect();
-        let legend_w = widths.iter().sum::<f32>() + 22.0 * 3.0;
-        let legend_rows = if legend_w <= text_w { 1 } else { 2 };
-        let legend_h = legend_rows as f32 * 16.0 + (legend_rows - 1) as f32 * 6.0;
-
-        let text_h = 14.0 + 8.0 + h1.size().y + 12.0 + para_h + 18.0 + legend_h;
-        let main_h = ring.max(text_h);
-        let content_h = main_h + if wide { 0.0 } else { 16.0 + 44.0 };
+        let para_h = para.size().y.max(2.0 * 20.5);
+        let text_h = 12.0 + 6.0 + h1.size().y + 8.0 + para_h;
+        let main_h = badge.max(text_h);
+        let content_h = main_h + if wide { 0.0 } else { 14.0 + 44.0 };
         let rect = Rect::from_min_size(pos2(x, y), vec2(w, content_h + 2.0 * pad_y));
         if v.pressure {
             widgets::tinted_card(&p, rect, &pal, st.danger);
@@ -255,45 +255,29 @@ impl App {
             widgets::card(&p, rect, &pal);
         }
 
-        // The four rings with the verdict's glyph in the middle.
-        let cx = rect.left() + pad_x + ring / 2.0;
-        let cy = rect.top() + pad_y + main_h / 2.0;
-        let k = ring / 120.0;
-        let frac = |f: f32| (f / 100.0).clamp(0.0, 1.0);
-        let fracs = [(frac(fd.smooth.cpu), cpu_c), (frac(fd.smooth.memory), mem_c), (frac(fd.smooth.disk), disk_c), (frac(fd.smooth.gpu), gpu_c)];
-        widgets::rings(&p, pos2(cx, cy), &[52.0 * k, 44.0 * k, 36.0 * k, 28.0 * k], 5.0 * k, &fracs, with_alpha(pal.text, 0.07));
+        // The verdict's glyph in its colour, on a soft disc.
         let (glyph, glyph_c, glyph_s) = match h.level {
             Level::Good => (Icon::Check, st.ok, 26.0),
             Level::Elevated => (Icon::Alert, st.warn, 30.0),
             Level::Critical => (Icon::Alert, st.danger, 30.0),
         };
+        let cx = rect.left() + pad_x + badge / 2.0;
+        let cy = rect.top() + pad_y + main_h / 2.0;
+        p.circle_filled(pos2(cx, cy), badge / 2.0, with_alpha(glyph_c, 0.12));
         widgets::draw_icon(&p, Rect::from_center_size(pos2(cx, cy), vec2(glyph_s, glyph_s)), glyph, glyph_c);
 
         // Text column.
-        let tx = rect.left() + pad_x + ring + 36.0;
+        let tx = rect.left() + pad_x + badge + 24.0;
         let mut ty = rect.top() + pad_y + (main_h - text_h) / 2.0;
         let label_text = if v.pressure { "SYSTEM HEALTH \u{b7} PRESSURE" } else { "SYSTEM HEALTH" };
         widgets::tracked_text(&p, pos2(tx, ty), Align2::LEFT_TOP, label_text, theme::ui(11.0), pal.text_faint, 0.16);
-        ty += 14.0 + 8.0;
+        ty += 12.0 + 6.0;
         p.galley(pos2(tx, ty), h1.clone(), pal.text);
-        ty += h1.size().y + 12.0;
+        ty += h1.size().y + 8.0;
         p.galley(pos2(tx, ty), para.clone(), pal.text_dim);
-        ty += para_h + 18.0;
-        let mut lx = tx;
-        let mut ly = ty + 8.0;
-        for (i, ((text, color, level), iw)) in items.iter().zip(&widths).enumerate() {
-            if legend_rows == 2 && i == 2 {
-                lx = tx;
-                ly += 22.0;
-            }
-            p.circle_filled(pos2(lx + 4.0, ly), 4.0, *color);
-            let r = p.ttext(pos2(lx + 16.0, ly), Align2::LEFT_CENTER, text, font.clone(), pal.text_dim);
-            marker(&p, pos2(r.right() + 10.0, ly), *level, *color);
-            lx += iw + 22.0;
-        }
 
         // The button: at the right, or under the text when the card is narrow.
-        let at = if wide { pos2(rect.right() - pad_x - bw, cy - 22.0) } else { pos2(tx, rect.top() + pad_y + main_h + 16.0) };
+        let at = if wide { pos2(rect.right() - pad_x - bw, cy - 22.0) } else { pos2(tx, rect.top() + pad_y + main_h + 14.0) };
         let clicked = kit::row_ui(ui, Rect::from_min_size(at, vec2(bw + 4.0, 44.0)), |ui| {
             let b = if primary { Button::primary(&label) } else { Button::new(&label) };
             b.size(ButtonSize::Hero).show(ui, &pal).clicked()
@@ -532,12 +516,13 @@ impl App {
     /// Top consumers and the timeline, side by side when there is room. Returns the height.
     #[allow(clippy::too_many_arguments)]
     fn consumers_row(&mut self, ui: &mut egui::Ui, fd: &FrameData<'_>, x: f32, y: f32, w: f32, groups: &[AppGroup], n_rows: usize, go: &mut Option<Go>) -> f32 {
-        // Already busiest first, in the calm order of `Steady`.
-        let mut order: Vec<&AppGroup> = groups.iter().collect();
+        let mut order = consumer_order(groups, &self.summary.consumer_filter, self.summary.consumer_sort, self.summary.consumer_asc);
         order.truncate(n_rows);
         let wide = w >= 760.0;
-        let (lw, rw) = if wide { ((w - GAP_X) * 0.6, (w - GAP_X) * 0.4) } else { (w, w) };
-        let top_h = 40.0 + 32.0 + order.len().max(1) as f32 * CONSUMER_ROW_H + 18.0;
+        let (lw, rw) = if wide { ((w - GAP_X) * 0.65, (w - GAP_X) * 0.35) } else { (w, w) };
+        // The card keeps its height while a filter narrows the list.
+        let slots = groups.len().min(n_rows).max(1);
+        let top_h = 40.0 + 32.0 + slots as f32 * CONSUMER_ROW_H + 18.0;
         let events: Vec<_> = self.recorder.events.iter().rev().take(n_rows).cloned().collect();
         let fit = (((if wide { top_h } else { 40.0 + n_rows as f32 * EVENT_H + 18.0 }) - 58.0) / EVENT_H).floor().max(1.0) as usize;
         let shown = events.len().min(fit);
@@ -559,10 +544,18 @@ impl App {
         let p = ui.painter().clone();
         let c = kit::section_card(&p, rect, &pal, "Top consumers", "");
         // "All processes" link at the right of the heading.
-        let link = p.ttext(pos2(rect.right() - 22.0, rect.top() + 15.0), Align2::RIGHT_TOP, "All processes \u{2192}", theme::ui(13.0), st.info);
+        let link_text = crate::i18n::t("All processes \u{2192}");
+        let link = p.ttext(pos2(rect.right() - 22.0, rect.top() + 15.0), Align2::RIGHT_TOP, link_text, theme::ui(13.0), st.info);
+        // A name filter next to it, while the heading leaves room.
+        if link.left() - 14.0 - 170.0 >= rect.left() + 160.0 {
+            let field = Rect::from_min_size(pos2(link.left() - 14.0 - 170.0, rect.top() + 2.0), vec2(170.0, 36.0));
+            kit::row_ui(ui, field, |ui| {
+                widgets::search_box(ui, &mut self.summary.consumer_filter, crate::i18n::t("Filter apps"), 170.0, &pal);
+            });
+        }
         let lr = ui.interact(link.expand(4.0), ui.scope_id().with("all-processes"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if lr.hovered() {
-            p.ttext(link.right_top(), Align2::RIGHT_TOP, "All processes \u{2192}", theme::ui(13.0), lighten(st.info, 0.25));
+            p.ttext(link.right_top(), Align2::RIGHT_TOP, link_text, theme::ui(13.0), lighten(st.info, 0.25));
         }
         if lr.clicked() {
             *go = Some(Go::Processes);
@@ -582,12 +575,38 @@ impl App {
         }
         edges.reverse();
         let app_w = (c.width() - table_w).max(120.0);
-        tracked_header(&p, pos2(c.left(), c.top() + 16.0), "APP", Align2::LEFT_CENTER, &pal);
+        let header = |text: &str| if crate::i18n::is_chinese() { crate::i18n::td(text).into_owned() } else { text.to_uppercase() };
+        tracked_header(&p, pos2(c.left(), c.top() + 16.0), &header("APP"), Align2::LEFT_CENTER, &pal);
+        // The numeric headings sort the list; the active one shows its direction.
         for ((title, _), e) in cols.iter().zip(&edges) {
-            tracked_header(&p, pos2(e - 12.0, c.top() + 16.0), &title.to_uppercase(), Align2::RIGHT_CENTER, &pal);
+            let sort = match *title {
+                "CPU" => ConsumerSort::Cpu,
+                "Memory" => ConsumerSort::Memory,
+                "Disk" => ConsumerSort::Disk,
+                _ => ConsumerSort::Gpu,
+            };
+            let active = self.summary.consumer_sort == sort;
+            let label = match active {
+                true => format!("{} {}", header(title), if self.summary.consumer_asc { "\u{2191}" } else { "\u{2193}" }),
+                false => header(title),
+            };
+            let tw = widgets::text_width(&p, &label, theme::ui(11.0));
+            let hr = Rect::from_min_size(pos2(e - 12.0 - tw, c.top() + 6.0), vec2(tw + 12.0, 20.0));
+            let resp = ui.interact(hr, ui.scope_id().with(("consumer-sort", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let color = if active || resp.hovered() { pal.text_dim } else { pal.text_faint };
+            p.text(pos2(e - 12.0, c.top() + 16.0), Align2::RIGHT_CENTER, label, theme::ui(11.0), color);
+            if resp.clicked() {
+                if active {
+                    self.summary.consumer_asc = !self.summary.consumer_asc;
+                } else {
+                    self.summary.consumer_sort = sort;
+                    self.summary.consumer_asc = false;
+                }
+            }
         }
         if order.is_empty() {
-            kit::empty_state(&p, Rect::from_min_max(pos2(c.left(), c.top() + 32.0), c.max), &pal, "No processes");
+            let text = if self.summary.consumer_filter.trim().is_empty() { "No processes" } else { "No matching apps" };
+            kit::empty_state(&p, Rect::from_min_max(pos2(c.left(), c.top() + 32.0), c.max), &pal, text);
             return;
         }
         let busy_total = fd.snap.cpu.total_pct;
@@ -931,6 +950,31 @@ fn noun(b: Bottleneck) -> &'static str {
     }
 }
 
+/// The top consumers: the apps `filter` keeps (name or image, case-insensitive), ranked by
+/// `sort`, largest first unless `asc`. The values are the averaged ones from [`health::Steady`],
+/// so the order only moves when an app clearly changes; the header click asks for the strict
+/// order of that number.
+fn consumer_order<'a>(groups: &'a [AppGroup], filter: &str, sort: ConsumerSort, asc: bool) -> Vec<&'a AppGroup> {
+    let filter = filter.trim().to_lowercase();
+    let mut order: Vec<&AppGroup> = groups
+        .iter()
+        .filter(|g| filter.is_empty() || g.key.contains(&filter) || g.name.to_lowercase().contains(&filter))
+        .collect();
+    let value = |g: &AppGroup| match sort {
+        ConsumerSort::Cpu => g.cpu as f64,
+        ConsumerSort::Memory => g.memory as f64,
+        ConsumerSort::Disk => g.io_bps,
+        ConsumerSort::Gpu => g.gpu as f64,
+    };
+    let desc = !asc;
+    order.sort_by(|a, b| {
+        let by_value = value(b).total_cmp(&value(a));
+        let by = if desc { by_value } else { by_value.reverse() };
+        by.then_with(|| b.cpu.total_cmp(&a.cpu))
+    });
+    order
+}
+
 /// The colour that says how the verdict is: good, elevated or critical.
 fn level_color(st: &Status, level: Level) -> Color32 {
     match level {
@@ -1060,6 +1104,35 @@ mod tests {
                 });
             }).drop_without_applying_deltas();
         }
+    }
+
+    #[test]
+    fn consumers_rank_by_the_clicked_column_and_filter_by_name() {
+        let g = |key: &str, name: &str, cpu: f32, memory: u64| AppGroup {
+            key: key.into(),
+            name: name.into(),
+            count: 1,
+            cpu,
+            memory,
+            io_bps: 0.0,
+            gpu: 0.0,
+            has_window: true,
+            system: false,
+            top: 0,
+            root: 0,
+            icon: None,
+        };
+        let groups = [g("a.exe", "Alpha", 90.0, 10), g("b.exe", "Bravo", 5.0, 900), g("c.exe", "Charlie", 30.0, 100)];
+        let keys = |v: Vec<&AppGroup>| v.iter().map(|g| g.key.clone()).collect::<Vec<_>>();
+        // CPU with the largest first ranks strictly, whatever order the groups came in.
+        assert_eq!(keys(consumer_order(&groups, "", ConsumerSort::Cpu, false)), ["a.exe", "c.exe", "b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", ConsumerSort::Memory, false)), ["b.exe", "c.exe", "a.exe"]);
+        // Clicking the active header again turns the order around.
+        assert_eq!(keys(consumer_order(&groups, "", ConsumerSort::Memory, true)), ["a.exe", "c.exe", "b.exe"]);
+        // The filter sees the image key and the display name, ignoring case.
+        assert_eq!(keys(consumer_order(&groups, "BRA", ConsumerSort::Cpu, false)), ["b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "char", ConsumerSort::Cpu, false)), ["c.exe"]);
+        assert!(consumer_order(&groups, "nothing", ConsumerSort::Cpu, false).is_empty());
     }
 
     #[test]

@@ -166,7 +166,7 @@ def deploy(version):
     pids = running_pids()
     if pids:
         print(f"[note] 检测到 {len(pids)} 个 TMOP 进程仍在运行（pid {', '.join(map(str, pids))}）。")
-        print("       它跑的是旧目录里的那份；需要切换时先退出旧实例，再启动：")
+        print("       直接启动新版本即可：它会先让旧实例退出，再接管（单例）。")
         print(f"       {dest}")
 
 

@@ -86,7 +86,11 @@ impl App {
             let mut left = full.left() + 28.0;
             widgets::logo(&p, pos2(left + 14.0, cy), 28.0, pal.accent);
             left += 28.0 + 12.0;
-            left = widgets::tracked_text(&p, pos2(left, cy), Align2::LEFT_CENTER, "TMOP", theme::semibold(15.0), pal.text, 0.18).right() + 12.0;
+            left = widgets::tracked_text(&p, pos2(left, cy), Align2::LEFT_CENTER, "TMOP", theme::semibold(15.0), pal.text, 0.18).right() + 10.0;
+            // Which build this is, next to the wordmark: the deployed copies are told apart by it.
+            let version = concat!("v", env!("CARGO_PKG_VERSION"));
+            p.text(pos2(left, cy + 7.0), Align2::LEFT_CENTER, version, theme::mono(10.0), pal.text_faint);
+            left += widgets::text_width(&p, version, theme::mono(10.0)) + 12.0;
             let machine_w = if self.machine.is_empty() { 0.0 } else { widgets::text_width(&p, &self.machine, theme::ui(12.0)) };
             // Right: buttons, then the readouts.
             let mut right = full.right() - 28.0;

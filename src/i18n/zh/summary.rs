@@ -13,8 +13,10 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     // Top consumers.
     ("Top consumers", "高占用应用"),
     ("All processes \u{2192}", "所有进程 \u{2192}"),
+    ("Filter apps", "按应用名称筛选"),
     ("APP", "应用"),
     ("No processes", "无进程"),
+    ("No matching apps", "没有匹配的应用"),
     ("1 process", "1 个进程"),
     ("{} processes", "{} 个进程"),
     // Timeline.
