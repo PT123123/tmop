@@ -75,7 +75,7 @@ pub const ENTRIES: &[(&str, &str)] = &[
     ("{} samples · {} s run", "{} 个样本 · 运行 {} 秒"),
     ("Worst {} at {} s ago · last crossing {} s ago.", "最差值 {} 出现在 {} 秒前 · 最近一次越阈在 {} 秒前。"),
     ("Signal when {}. Worst {} at {} s ago; last crossing {} s ago.", "判为异常：{}。最差值 {} 出现在 {} 秒前；最近一次越阈在 {} 秒前。"),
-    ("{} apps · busiest first", "{} 个应用 · 最忙的在前"),
+    ("{} / {} apps", "{} / {} 个应用"),
     ("Click to open {} in Processes", "点击在进程页中打开 {}"),
     ("core #{} · {}", "核 #{} · {}"),
     ("{} samples · P99 over {} s", "{} 个样本 · P99 取最近 {} 秒"),

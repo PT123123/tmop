@@ -1,5 +1,6 @@
-//! Diagnostics page: the 100–250 ms bottleneck counters from [`crate::metrics::diag`], with
-//! peak/P99 figures, a ±10 s mark ring, and the signal → action table.
+//! Diagnostics page: the 100-250 ms bottleneck counters from [`crate::metrics::diag`], with
+//! peak/P99 figures, a mark ring that keeps 10 s before and after, and the signal-to-action
+//! table.
 //!
 //! The sampler lives only while this page is open, unless "Keep sampling" is on; then its mark
 //! hotkey stays registered and a week-long run survives page switches and the tray.
@@ -56,6 +57,46 @@ const SPIKE_ROWS: [Metric; 8] = [
     Metric::GpuPct,
 ];
 
+/// The numbers the top-consumers card can be sorted by; clicking a heading selects one and
+/// clicking it again turns the order around, as on the Summary page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum SortCol {
+    #[default]
+    Cpu,
+    Memory,
+    Disk,
+    Gpu,
+}
+
+impl SortCol {
+    fn title(self) -> &'static str {
+        match self {
+            SortCol::Cpu => "CPU",
+            SortCol::Memory => "Memory",
+            SortCol::Disk => "Disk",
+            SortCol::Gpu => "GPU",
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            SortCol::Cpu => "cpu",
+            SortCol::Memory => "memory",
+            SortCol::Disk => "disk",
+            SortCol::Gpu => "gpu",
+        }
+    }
+
+    fn value(self, g: &AppGroup) -> f64 {
+        match self {
+            SortCol::Cpu => g.cpu as f64,
+            SortCol::Memory => g.memory as f64,
+            SortCol::Disk => g.io_bps,
+            SortCol::Gpu => g.gpu as f64,
+        }
+    }
+}
+
 /// Page state, including the sampler while it runs.
 pub struct DiagUi {
     pub sampler: Option<diag::Sampler>,
@@ -77,6 +118,10 @@ pub struct DiagUi {
     /// redraws at the fast sampler's cadence, the list changes only with the ordinary sample.
     groups: Vec<AppGroup>,
     groups_seq: Option<u64>,
+    /// The top-consumers card's sort column and direction, and the name filter.
+    consumer_sort: SortCol,
+    consumer_asc: bool,
+    consumer_filter: String,
 }
 
 impl Default for DiagUi {
@@ -95,6 +140,9 @@ impl Default for DiagUi {
             compression_peak: 0,
             groups: Vec::new(),
             groups_seq: None,
+            consumer_sort: SortCol::Cpu,
+            consumer_asc: false,
+            consumer_filter: String::new(),
         }
     }
 }
@@ -372,9 +420,16 @@ impl App {
             self.diag.groups_seq = Some(fd.snap.seq);
         }
         let groups = &self.diag.groups;
+        // The card's list is sorted and filtered like Summary's top consumers; these local
+        // copies change while the heading and search widgets are drawn and are stored back
+        // after the frame. The order is rebuilt next frame, as on Summary.
+        let mut filter = self.diag.consumer_filter.clone();
+        let mut sort = self.diag.consumer_sort;
+        let mut asc = self.diag.consumer_asc;
+        let order = consumer_order(groups, &filter, sort, asc);
         // The icons of the rows the card shows; the cache is asked here so the drawing closure
         // only reads them.
-        let icons: Vec<Option<super::icons::IconSprite>> = groups
+        let icons: Vec<Option<super::icons::IconSprite>> = order
             .iter()
             .take(8)
             .map(|g| g.icon.and_then(|i| fd.rows.get(i)).and_then(|r| self.icons.for_process(r.pid, r.path.as_deref())))
@@ -421,11 +476,11 @@ impl App {
                     }
                     if w >= TWO_COL_MIN {
                         let lw = (w - GAP) * 0.58;
-                        let hc = Self::diag_consumers_card(ui, fd, top.x, y, lw, groups, &icons, &mut act);
+                        let hc = Self::diag_consumers_card(ui, fd, top.x, y, lw, groups, &order, &icons, &mut sort, &mut asc, &mut filter, &mut act);
                         let he = self.diag_engine_card(ui, fd, top.x + lw + GAP, y, w - lw - GAP, v);
                         y += hc.max(he) + GAP;
                     } else {
-                        y += Self::diag_consumers_card(ui, fd, top.x, y, w, groups, &icons, &mut act) + GAP;
+                        y += Self::diag_consumers_card(ui, fd, top.x, y, w, groups, &order, &icons, &mut sort, &mut asc, &mut filter, &mut act) + GAP;
                         y += self.diag_engine_card(ui, fd, top.x, y, w, v) + GAP;
                     }
                     y += self.diag_marks_card(ui, fd, top.x, y, w, v, &mut act) + GAP;
@@ -437,7 +492,7 @@ impl App {
                     }
                 } else {
                     // The process list is useful before the counters start, too.
-                    y += Self::diag_consumers_card(ui, fd, top.x, y, w, groups, &icons, &mut act) + GAP;
+                    y += Self::diag_consumers_card(ui, fd, top.x, y, w, groups, &order, &icons, &mut sort, &mut asc, &mut filter, &mut act) + GAP;
                 }
                 if self.diag.show_guide {
                     y += self.diag_guide(ui, fd, top.x, y, w) + GAP;
@@ -446,13 +501,16 @@ impl App {
                 ui.allocate_rect(Rect::from_min_size(top, vec2(w, y - top.y)), Sense::hover());
             });
         });
+        self.diag.consumer_filter = filter;
+        self.diag.consumer_sort = sort;
+        self.diag.consumer_asc = asc;
         self.apply_diag_actions(act, ui.ctx());
         if self.diag.sampler.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(self.settings.diagnostics.sample_interval_ms.clamp(100, 250) as u64));
         }
     }
 
-    /// "12 samples · 34 s" for the two table cards.
+    /// "12 samples - 34 s" for the two table cards.
     fn diag_samples_right(&self) -> String {
         let Some(v) = &self.diag.view else { return String::new() };
         tf("{} samples \u{b7} {} s run", &[&sample_count(v), &format!("{:.0}", v.latest.at)])
@@ -571,16 +629,42 @@ impl App {
     }
 
     /// The top apps, with the numbers a spike on this page is usually made of. A row opens the
-    /// process in Processes; the averages and the sticky order come from Summary's steady list.
+    /// The top apps, with the numbers a spike on this page is usually made of. The numeric
+    /// headings sort the list (a second click turns it around) and a name filter narrows it; a
+    /// row opens the process in Processes. The averages come from Summary's steady list.
     #[allow(clippy::too_many_arguments)]
-    fn diag_consumers_card(ui: &mut egui::Ui, fd: &FrameData<'_>, x: f32, y: f32, w: f32, groups: &[AppGroup], icons: &[Option<super::icons::IconSprite>], act: &mut Actions) -> f32 {
+    fn diag_consumers_card(
+        ui: &mut egui::Ui,
+        fd: &FrameData<'_>,
+        x: f32,
+        y: f32,
+        w: f32,
+        groups: &[AppGroup],
+        order: &[&AppGroup],
+        icons: &[Option<super::icons::IconSprite>],
+        sort: &mut SortCol,
+        asc: &mut bool,
+        filter: &mut String,
+        act: &mut Actions,
+    ) -> f32 {
         let pal = fd.pal;
         let status = theme::status(&pal);
-        let n = groups.len().min(8);
-        let h = CARD_HEAD + 18.0 + n.max(1) as f32 * CONSUMER_ROW_H + CARD_PAD;
-        let right = tf("{} apps \u{b7} busiest first", &[&n]);
+        let shown = order.len().min(8);
+        let h = CARD_HEAD + 18.0 + shown.max(1) as f32 * CONSUMER_ROW_H + CARD_PAD;
+        let right = tf("{} / {} apps", &[&shown, &groups.len()]);
         let p = ui.painter().clone();
-        let content = kit::section_card(&p, Rect::from_min_size(pos2(x, y), vec2(w, h)), &pal, t("Top consumers"), &right);
+        let rect = Rect::from_min_size(pos2(x, y), vec2(w, h));
+        let content = kit::section_card(&p, rect, &pal, t("Top consumers"), &right);
+        // The name filter sits in the heading, left of the count.
+        let count_w = widgets::text_width(&p, &right, theme::mono(12.0));
+        let search_w = 170.0;
+        let search_x = rect.right() - 22.0 - count_w - 10.0 - search_w;
+        if search_x > content.left() + 70.0 {
+            let search = Rect::from_min_size(pos2(search_x, rect.top() + 2.0), vec2(search_w, 36.0));
+            kit::row_ui(ui, search, |ui| {
+                widgets::search_box(ui, filter, t("Filter apps"), search_w, &pal);
+            });
+        }
         let (w_gpu, w_disk, w_mem, w_cpu) = (44.0, 76.0, 76.0, 96.0);
         let x_gpu = content.right();
         let x_disk = x_gpu - w_gpu;
@@ -590,14 +674,31 @@ impl App {
         let head_y = content.top() + 2.0;
         let head_font = theme::semibold(10.5);
         p.text(pos2(content.left(), head_y), Align2::LEFT_TOP, t("App"), head_font.clone(), pal.text_faint);
-        for (x, label) in [(x_cpu, t("CPU")), (x_mem, t("Memory")), (x_disk, t("Disk")), (x_gpu, t("GPU"))] {
-            p.text(pos2(x, head_y), Align2::RIGHT_TOP, label, head_font.clone(), pal.text_faint);
+        // The numeric headings sort the list; the active one shows its direction.
+        for (col, x) in [(SortCol::Cpu, x_cpu), (SortCol::Memory, x_mem), (SortCol::Disk, x_disk), (SortCol::Gpu, x_gpu)] {
+            let active = *sort == col;
+            let label = if active { format!("{} {}", t(col.title()), if *asc { "\u{2191}" } else { "\u{2193}" }) } else { t(col.title()).to_string() };
+            let tw = widgets::text_width(&p, &label, head_font.clone());
+            let hr = Rect::from_min_size(pos2(x - tw - 6.0, head_y - 2.0), vec2(tw + 12.0, 18.0));
+            let resp = ui.interact(hr, ui.scope_id().with(("diag-consumer-sort", col.id())), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let color = if active || resp.hovered() { pal.text_dim } else { pal.text_faint };
+            p.text(pos2(x, head_y), Align2::RIGHT_TOP, label, head_font.clone(), color);
+            if resp.clicked() {
+                if active {
+                    *asc = !*asc;
+                } else {
+                    *sort = col;
+                    *asc = false;
+                }
+            }
         }
         let mut yy = content.top() + 18.0;
         if groups.is_empty() {
             kit::empty_state(&p, Rect::from_min_size(content.min, vec2(content.width(), CONSUMER_ROW_H)), &pal, t("No processes"));
+        } else if order.is_empty() {
+            kit::empty_state(&p, Rect::from_min_size(content.min, vec2(content.width(), CONSUMER_ROW_H)), &pal, t("No matching apps"));
         }
-        for (i, g) in groups.iter().take(8).enumerate() {
+        for (i, g) in order.iter().take(8).enumerate() {
             let row = Rect::from_min_size(pos2(content.left(), yy), vec2(content.width(), CONSUMER_ROW_H));
             let resp = ui
                 .interact(row, ui.scope_id().with(("diag-consumer", &g.key)), Sense::click())
@@ -1164,6 +1265,23 @@ fn current_text(v: &View, m: Metric) -> String {
     value_text(v.latest.get(m), m)
 }
 
+/// The top consumers `filter` keeps (name or image, case-insensitive), ranked by `sort`,
+/// largest first unless `asc`. Mirrors the Summary page's consumer list.
+fn consumer_order<'a>(groups: &'a [AppGroup], filter: &str, sort: SortCol, asc: bool) -> Vec<&'a AppGroup> {
+    let filter = filter.trim().to_lowercase();
+    let mut order: Vec<&AppGroup> = groups
+        .iter()
+        .filter(|g| filter.is_empty() || g.key.contains(&filter) || g.name.to_lowercase().contains(&filter))
+        .collect();
+    let desc = !asc;
+    order.sort_by(|a, b| {
+        let by_value = sort.value(b).total_cmp(&sort.value(a));
+        let by = if desc { by_value } else { by_value.reverse() };
+        by.then_with(|| b.cpu.total_cmp(&a.cpu))
+    });
+    order
+}
+
 /// Wrapped text in one font and colour, at most `rows` lines, elided with an ellipsis.
 fn paragraph(p: &egui::Painter, text: &str, font: FontId, color: Color32, width: f32, rows: usize) -> Arc<egui::Galley> {
     let mut job = egui::text::LayoutJob::single_section(text.to_string(), egui::TextFormat::simple(font, color));
@@ -1366,6 +1484,40 @@ mod tests {
         assert_eq!((f[0].kind, f[0].level), (3, 2));
         assert!(f[0].detail.contains("70"), "{}", f[0].detail);
         assert!(f[0].detail.contains("\u{2014}") || f[0].detail.contains("P1"), "{}", f[0].detail);
+    }
+
+    #[test]
+    fn consumers_sort_by_the_clicked_column_and_filter_by_name() {
+        let g = |key: &str, name: &str, cpu: f32, memory: u64, io: f64, gpu: f32| AppGroup {
+            key: key.into(),
+            name: name.into(),
+            count: 1,
+            cpu,
+            memory,
+            working_set: memory,
+            commit: memory,
+            peak: memory,
+            io_bps: io,
+            gpu,
+            has_window: true,
+            system: false,
+            top: 0,
+            root: 0,
+            icon: None,
+        };
+        let groups = [g("a.exe", "Alpha", 90.0, 10, 0.0, 1.0), g("b.exe", "Bravo", 5.0, 900, 10.0, 3.0), g("c.exe", "Charlie", 30.0, 100, 5.0, 2.0)];
+        let keys = |v: Vec<&AppGroup>| v.iter().map(|g| g.key.clone()).collect::<Vec<_>>();
+        // Every column has its own order; CPU with the largest first is the default.
+        assert_eq!(keys(consumer_order(&groups, "", SortCol::Cpu, false)), ["a.exe", "c.exe", "b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", SortCol::Memory, false)), ["b.exe", "c.exe", "a.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", SortCol::Disk, false)), ["b.exe", "c.exe", "a.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", SortCol::Gpu, false)), ["b.exe", "c.exe", "a.exe"]);
+        // A second click turns the order around.
+        assert_eq!(keys(consumer_order(&groups, "", SortCol::Cpu, true)), ["b.exe", "c.exe", "a.exe"]);
+        // The filter sees the image key and the display name, ignoring case.
+        assert_eq!(keys(consumer_order(&groups, "BRA", SortCol::Cpu, false)), ["b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "char", SortCol::Cpu, false)), ["c.exe"]);
+        assert!(consumer_order(&groups, "nothing", SortCol::Cpu, false).is_empty());
     }
 
     #[test]
