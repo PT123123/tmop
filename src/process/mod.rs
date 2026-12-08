@@ -293,17 +293,23 @@ pub enum Column {
     Path,
     Description,
     Network,
+    /// Everything resident, private and shared: the working set.
+    WorkingSet,
+    /// `working_set - private_working_set`: the resident pages a process shares.
+    SharedMemory,
 }
 
 impl Column {
     /// Display order; the visible-by-default columns come first.
-    pub const ALL: [Column; 24] = [
+    pub const ALL: [Column; 26] = [
         Column::Name,
         Column::Pid,
         Column::Status,
         Column::User,
         Column::Cpu,
         Column::Memory,
+        Column::WorkingSet,
+        Column::SharedMemory,
         Column::DiskRead,
         Column::DiskWrite,
         Column::Threads,
@@ -333,6 +339,8 @@ impl Column {
             Column::User => "user",
             Column::Cpu => "cpu",
             Column::Memory => "memory",
+            Column::WorkingSet => "workingSet",
+            Column::SharedMemory => "sharedMemory",
             Column::DiskRead => "diskRead",
             Column::DiskWrite => "diskWrite",
             Column::PeakMemory => "peakMemory",
@@ -361,7 +369,9 @@ impl Column {
             Column::Status => "Status",
             Column::User => "User name",
             Column::Cpu => "CPU",
-            Column::Memory => "Memory",
+            Column::Memory => "Private memory",
+            Column::WorkingSet => "Working set",
+            Column::SharedMemory => "Shared memory",
             Column::DiskRead => "Disk read",
             Column::DiskWrite => "Disk write",
             Column::PeakMemory => "Peak memory",
@@ -392,14 +402,17 @@ impl Column {
             Column::Pid => 52.0,
             Column::Status | Column::Architecture => 70.0,
             Column::Cpu | Column::Gpu | Column::Threads | Column::Handles | Column::Priority | Column::Session => 56.0,
-            Column::Memory | Column::DiskRead | Column::DiskWrite | Column::Disk | Column::Network => 76.0,
+            Column::Memory | Column::WorkingSet | Column::SharedMemory | Column::DiskRead | Column::DiskWrite | Column::Disk | Column::Network => 76.0,
             _ => 84.0,
         }
     }
 
     /// Hidden unless the user enables them.
     pub fn hidden_by_default(self) -> bool {
-        matches!(self, Column::Disk | Column::Session | Column::ParentPid | Column::Commit | Column::Path | Column::Description | Column::Network)
+        matches!(
+            self,
+            Column::Disk | Column::Session | Column::ParentPid | Column::Commit | Column::Path | Column::Description | Column::Network | Column::SharedMemory
+        )
     }
 
     pub fn numeric(self) -> bool {
@@ -423,6 +436,8 @@ pub fn compare(a: &ProcessRow, b: &ProcessRow, col: Column) -> Ordering {
         Column::Description => a.description.cmp(&b.description),
         Column::Cpu => f(a.cpu_pct as f64, b.cpu_pct as f64),
         Column::Memory => a.private_working_set.cmp(&b.private_working_set),
+        Column::WorkingSet => a.working_set.cmp(&b.working_set),
+        Column::SharedMemory => a.working_set.saturating_sub(a.private_working_set).cmp(&b.working_set.saturating_sub(b.private_working_set)),
         Column::Disk => f(a.io_bps, b.io_bps),
         Column::Network => f(a.net_send_bps + a.net_recv_bps, b.net_send_bps + b.net_recv_bps),
         Column::Gpu => f(a.gpu_pct as f64, b.gpu_pct as f64),

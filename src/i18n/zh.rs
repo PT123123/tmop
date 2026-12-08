@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 mod chrome;
+mod diagnostics;
 mod dialogs;
 mod performance;
 mod processes;
@@ -20,7 +21,7 @@ pub(super) fn lookup(text: &str) -> Option<&'static str> {
     let (exact, folded) = MAPS.get_or_init(|| {
         let mut exact = Exactly::new();
         let mut folded = Folded::new();
-        for entries in [shared::ENTRIES, chrome::ENTRIES, summary::ENTRIES, performance::ENTRIES, processes::ENTRIES, settings::ENTRIES, dialogs::ENTRIES] {
+        for entries in [shared::ENTRIES, chrome::ENTRIES, summary::ENTRIES, performance::ENTRIES, processes::ENTRIES, settings::ENTRIES, dialogs::ENTRIES, diagnostics::ENTRIES] {
             for &(english, chinese) in entries {
                 exact.entry(english).or_insert(chinese);
                 folded.entry(english.to_lowercase()).or_insert(chinese);

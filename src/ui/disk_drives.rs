@@ -35,20 +35,24 @@ pub fn space_text((used, total): (u64, u64)) -> String {
     format!("{} / {}", format_bytes(used as f64), format_bytes(total as f64))
 }
 
-/// The line under a disk's Summary card: how full its volumes are, as the Memory card shows its
-/// figure (the rates are on the Performance page), else its rates; then what tells it from the
-/// other disks. Drive letters go first, as they are short and the line is cut where the card
-/// ends; a model goes last.
+/// The free space of a disk's volumes: what the Summary's disk card leads with.
+pub fn free_text((used, total): (u64, u64)) -> String {
+    crate::i18n::tf("{} free", &[&format_bytes(total.saturating_sub(used) as f64)])
+}
+
+/// The line under a disk's Summary card: how much room its volumes have left (the rates are on
+/// the Performance page), else its rates; then what tells it from the other disks. Drive letters
+/// go first, as they are short and the line is cut where the card ends; a model goes last.
 pub fn drive_footer(d: &DiskDrive) -> String {
     let rates = format!("R {} \u{b7} W {}", format_rate(d.read_bps), format_rate(d.write_bps));
     if let Some(space) = d.space {
-        let space = space_text(space);
+        let free = free_text(space);
         return if !d.volumes.is_empty() {
-            format!("{space} \u{b7} {}", d.volumes)
+            format!("{free} \u{b7} {}", d.volumes)
         } else if !d.model.is_empty() {
-            format!("{space} \u{b7} {}", d.model)
+            format!("{free} \u{b7} {}", d.model)
         } else {
-            space
+            free
         };
     }
     if !d.volumes.is_empty() {
@@ -110,8 +114,11 @@ mod tests {
         assert_eq!(drive_footer(&drives[1]), rates);
         let gb = 1024u64.pow(3);
         let full = DiskDrive { space: Some((gb, 4 * gb)), volumes: "C:".into(), ..drives[0].clone() };
-        assert_eq!(drive_footer(&full), "1.0 GB / 4.0 GB \u{b7} C:");
-        assert_eq!(drive_footer(&DiskDrive { volumes: String::new(), ..full.clone() }), "1.0 GB / 4.0 GB \u{b7} Samsung SSD 990 PRO 2TB");
-        assert_eq!(drive_footer(&DiskDrive { volumes: String::new(), model: String::new(), ..full.clone() }), "1.0 GB / 4.0 GB");
+        let free = free_text((gb, 4 * gb));
+        assert!(free.starts_with("3.0 GB"), "{free}");
+        assert_eq!(drive_footer(&full), format!("{free} \u{b7} C:"));
+        assert_eq!(drive_footer(&DiskDrive { volumes: String::new(), ..full.clone() }), format!("{free} \u{b7} Samsung SSD 990 PRO 2TB"));
+        assert_eq!(drive_footer(&DiskDrive { volumes: String::new(), model: String::new(), ..full.clone() }), free);
+        assert!(space_text((gb, 4 * gb)).starts_with("1.0 GB / 4.0 GB"));
     }
 }

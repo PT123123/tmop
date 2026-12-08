@@ -448,8 +448,7 @@ impl HeaderReorder {
     }
 
     /// Registers the header cell `rect` of the column at `place` with its response `resp`
-    /// (sensing [`HeaderReorder::sense`]) and adds the column's context menu. Several cells may
-    /// share a place (a trend column travels with its data column).
+    /// (sensing [`HeaderReorder::sense`]) and adds the column's context menu.
     pub fn cell(&mut self, ui: &egui::Ui, pal: &Palette, resp: &egui::Response, place: usize, rect: Rect) {
         let Some(slot) = self.headers.get_mut(place) else { return };
         *slot = Some(slot.map_or(rect, |r| r.union(rect)));
@@ -704,7 +703,7 @@ pub fn show_with_menu(
                                     let ic = Rect::from_min_size(pos2(x, mid - 8.0), vec2(16.0, 16.0));
                                     match icons.get(Some(path.as_str())) {
                                         Some(t) => {
-                                            p.image(t, ic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                                            p.image(t.id, ic, t.uv, Color32::WHITE);
                                         }
                                         None => super::summary::proc_icon(p, ic.shrink(2.0), false),
                                     }

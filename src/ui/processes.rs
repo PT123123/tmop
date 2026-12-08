@@ -55,13 +55,15 @@ const COLUMNS_W: f32 = 140.0;
 const VIEWS: [&str; 6] = ["All", "Apps", "Background", process::os_group(), "Services", "Suspended"];
 
 /// Column display order; the first entries are the ones shown by default.
-const ORDER: [Column; 24] = [
+const ORDER: [Column; 26] = [
     Column::Name,
     Column::Pid,
     Column::Status,
     Column::User,
     Column::Cpu,
     Column::Memory,
+    Column::WorkingSet,
+    Column::SharedMemory,
     Column::Disk,
     Column::DiskRead,
     Column::DiskWrite,
@@ -89,7 +91,10 @@ fn proc_table_id() -> egui::Id {
 
 /// Columns not shown until the user enables them.
 fn default_hidden(c: Column) -> bool {
-    !matches!(c, Column::Name | Column::Pid | Column::Status | Column::Cpu | Column::Memory | Column::Disk | Column::Gpu | Column::Description)
+    !matches!(
+        c,
+        Column::Name | Column::Pid | Column::Status | Column::Cpu | Column::Memory | Column::WorkingSet | Column::Disk | Column::Gpu | Column::Description
+    )
 }
 
 /// Per-page state.
@@ -167,7 +172,12 @@ enum Entry {
 #[derive(Clone, Copy, Default)]
 struct Agg {
     cpu: f32,
+    /// Private working set.
     mem: u64,
+    /// The whole working set, private and shared.
+    ws: u64,
+    /// Commit charge (private bytes).
+    commit: u64,
     read: f64,
     write: f64,
     /// Network send + receive.
@@ -178,7 +188,21 @@ struct Agg {
 impl Agg {
     /// The values of `r` alone.
     fn own(r: &ProcessRow) -> Self {
-        Self { cpu: r.cpu_pct, mem: r.private_working_set, read: r.read_bps, write: r.write_bps, net: r.net_send_bps + r.net_recv_bps, gpu: r.gpu_pct }
+        Self {
+            cpu: r.cpu_pct,
+            mem: r.private_working_set,
+            ws: r.working_set,
+            commit: r.commit,
+            read: r.read_bps,
+            write: r.write_bps,
+            net: r.net_send_bps + r.net_recv_bps,
+            gpu: r.gpu_pct,
+        }
+    }
+
+    /// Shared resident memory: the working set less the private part.
+    fn shared(self) -> u64 {
+        self.ws.saturating_sub(self.mem)
     }
 }
 
@@ -192,6 +216,8 @@ fn agg_of(i: usize, rows: &[ProcessRow], live: usize, children: &HashMap<usize, 
             let b = agg_of(*c, rows, live, children, depth + 1);
             a.cpu += b.cpu;
             a.mem += b.mem;
+            a.ws += b.ws;
+            a.commit += b.commit;
             a.read += b.read;
             a.write += b.write;
             a.net += b.net;
@@ -232,11 +258,25 @@ fn sort_entries(v: &mut [usize], rows: &[ProcessRow], aggs: &HashMap<usize, Agg>
     let own = |i: usize| Agg::own(&rows[i]);
     v.sort_by(|a, b| {
         let o = match col {
-            Column::Cpu | Column::Memory | Column::DiskRead | Column::DiskWrite | Column::Disk | Column::Network | Column::Gpu if aggs.contains_key(a) || aggs.contains_key(b) => {
+            Column::Cpu
+            | Column::Memory
+            | Column::WorkingSet
+            | Column::SharedMemory
+            | Column::Commit
+            | Column::DiskRead
+            | Column::DiskWrite
+            | Column::Disk
+            | Column::Network
+            | Column::Gpu
+                if aggs.contains_key(a) || aggs.contains_key(b) =>
+            {
                 let (x, y) = (aggs.get(a).copied().unwrap_or_else(|| own(*a)), aggs.get(b).copied().unwrap_or_else(|| own(*b)));
                 match col {
                     Column::Cpu => f(x.cpu as f64, y.cpu as f64),
                     Column::Memory => x.mem.cmp(&y.mem),
+                    Column::WorkingSet => x.ws.cmp(&y.ws),
+                    Column::SharedMemory => x.shared().cmp(&y.shared()),
+                    Column::Commit => x.commit.cmp(&y.commit),
                     Column::DiskRead => f(x.read, y.read),
                     Column::DiskWrite => f(x.write, y.write),
                     Column::Disk => f(x.read + x.write, y.read + y.write),
@@ -1132,6 +1172,15 @@ impl App {
                             self.set_column_visible(c, shown);
                         }
                     }
+                    // The trend graphs are their own columns: CPU and memory show them while their
+                    // boxes are ticked, whether or not the figure next to them is.
+                    ui.separator();
+                    for c in [PCol::CpuTrend, PCol::MemTrend] {
+                        let mut shown = self.pcol_visible(c);
+                        if ui.checkbox(&mut shown, theme::button_text(t(c.picker_title()))).changed() {
+                            self.set_pcol_visible(c, shown);
+                        }
+                    }
                     // Columns are moved by dragging their header, or from its context menu.
                     if !self.settings.window.process_table_column_order.is_empty() {
                         ui.separator();
@@ -1168,24 +1217,13 @@ impl App {
             (lost.events > 0 || lost.buffers > 0).then(|| tf("Events lost: {}, buffers lost: {} \u{2014} the figures may be a little low", &[&lost.events, &lost.buffers]))
         });
         // The columns in the order the user chose (Name stays first, it carries the tree); hidden
-        // ones keep their place for when they return. `shown[place]` indexes `ORDER`, and each
-        // trend column travels with its data column (`places`).
-        let order_ids = ORDER.map(Column::id);
+        // ones keep their place for when they return. `shown[place]` indexes [`PORDER`], which lists
+        // each trend graph as a column of its own.
+        let order_ids: Vec<&str> = PORDER.map(|c| c.id()).to_vec();
         let saved_order = self.settings.window.process_table_column_order.clone();
-        let shown: Vec<usize> = table::column_order(&order_ids, &saved_order, 1).into_iter().filter(|i| self.column_visible(ORDER[*i])).collect();
-        let mut cols: Vec<PCol> = Vec::new();
-        let mut places: Vec<usize> = Vec::new();
-        for (place, c) in shown.iter().map(|i| ORDER[*i]).enumerate() {
-            cols.push(PCol::Data(c));
-            places.push(place);
-            if c == Column::Cpu {
-                cols.push(PCol::CpuTrend);
-                places.push(place);
-            } else if c == Column::Memory {
-                cols.push(PCol::MemTrend);
-                places.push(place);
-            }
-        }
+        let shown: Vec<usize> = table::column_order(&order_ids, &saved_order, 1).into_iter().filter(|i| self.pcol_visible(PORDER[*i])).collect();
+        let cols: Vec<PCol> = shown.iter().map(|i| PORDER[*i]).collect();
+        let places: Vec<usize> = (0..cols.len()).collect();
         let mut reorder = table::HeaderReorder::new(shown.len(), 1, !saved_order.is_empty()).with_csv();
         let relayout = table::take_relayout(ui.ctx(), proc_table_id()).is_some();
         let titles: Vec<String> = cols.iter().map(|c| c.title(&span)).collect();
@@ -1775,6 +1813,7 @@ impl App {
         let noun = if group_n == 1 { tf("{} process", &[&group_n]) } else { tf("{} processes", &[&group_n]) };
         let working_set = format_bytes(r.working_set as f64);
         let peak = format_bytes(r.peak_working_set as f64);
+        let shared = format_bytes(r.working_set.saturating_sub(r.private_working_set) as f64);
         let mut facts = vec![
             ("App", format!("{group} \u{b7} {noun}"), false, None),
             ("Parent", parent_text, true, parent.map(|_| st.info)),
@@ -1785,7 +1824,9 @@ impl App {
             ("Status", t(r.status.label()).to_string(), false, None),
             ("Architecture", if r.arch.is_empty() { dash() } else { r.arch.to_string() }, false, None),
             ("CPU", format!("{:.1}% \u{b7} {}", self.shown_cpu(r.cpu_pct, logical), format_cpu_time(r.cpu_time)), true, None),
+            ("Private memory", format_bytes(r.private_working_set as f64), true, None),
             ("Working set", tf("{} (peak {})", &[&working_set, &peak]), true, None),
+            ("Shared memory", shared, true, None),
             ("Commit", format_bytes(r.commit as f64), true, None),
             ("Page faults", r.page_faults.to_string(), true, None),
             ("Session", r.session_id.to_string(), true, None),
@@ -1839,15 +1880,23 @@ impl App {
         table::show(ui, area, "proc-conn-table", pal, &cols, &order, &mut self.proc.conns_table, &key, &cell, icons);
     }
 
+    /// Whether a data column is shown, as the network counters ask (the trend graphs have
+    /// [`App::pcol_visible`]).
     pub fn column_visible(&self, c: Column) -> bool {
-        if c == Column::Name {
+        self.pcol_visible(PCol::Data(c))
+    }
+
+    fn pcol_visible(&self, c: PCol) -> bool {
+        if c == PCol::Data(Column::Name) {
             return true;
         }
-        if !c.supported(&self.caps.proc) {
-            return false;
+        if let PCol::Data(data) = c {
+            if !data.supported(&self.caps.proc) {
+                return false;
+            }
         }
         let hidden = &self.settings.window.process_table_hidden_columns;
-        if default_hidden(c) {
+        if c.hidden_by_default() {
             hidden.contains(&format!("+{}", c.id()))
         } else {
             !hidden.iter().any(|h| h == c.id())
@@ -1863,13 +1912,17 @@ impl App {
 
     /// Default-hidden columns are enabled with a `+id` entry (design choice).
     pub fn set_column_visible(&mut self, c: Column, visible: bool) {
+        self.set_pcol_visible(PCol::Data(c), visible);
+    }
+
+    fn set_pcol_visible(&mut self, c: PCol, visible: bool) {
         let hidden = &mut self.settings.window.process_table_hidden_columns;
         let id = c.id().to_string();
         let plus = format!("+{id}");
         hidden.retain(|h| *h != id && *h != plus);
-        if default_hidden(c) && visible {
+        if c.hidden_by_default() && visible {
             hidden.push(plus);
-        } else if !default_hidden(c) && !visible {
+        } else if !c.hidden_by_default() && !visible {
             hidden.push(id);
         }
         self.settings_dirty = true;
@@ -1958,8 +2011,41 @@ fn started_text(create_time: i64, now: SystemTime) -> String {
     }
 }
 
-/// A column of the process table: a data column or a trend column next to CPU / Memory.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The table's default display order: the data columns, with the CPU and memory trend graphs
+/// right after them. Each is a column of its own, so either can be shown without the other.
+const PORDER: [PCol; 28] = [
+    PCol::Data(Column::Name),
+    PCol::Data(Column::Pid),
+    PCol::Data(Column::Status),
+    PCol::Data(Column::User),
+    PCol::Data(Column::Cpu),
+    PCol::CpuTrend,
+    PCol::Data(Column::Memory),
+    PCol::MemTrend,
+    PCol::Data(Column::WorkingSet),
+    PCol::Data(Column::SharedMemory),
+    PCol::Data(Column::Disk),
+    PCol::Data(Column::DiskRead),
+    PCol::Data(Column::DiskWrite),
+    PCol::Data(Column::Network),
+    PCol::Data(Column::Gpu),
+    PCol::Data(Column::Threads),
+    PCol::Data(Column::Handles),
+    PCol::Data(Column::PeakMemory),
+    PCol::Data(Column::CpuTime),
+    PCol::Data(Column::PageFaults),
+    PCol::Data(Column::Priority),
+    PCol::Data(Column::Architecture),
+    PCol::Data(Column::Session),
+    PCol::Data(Column::ParentPid),
+    PCol::Data(Column::Commit),
+    PCol::Data(Column::CommandLine),
+    PCol::Data(Column::Path),
+    PCol::Data(Column::Description),
+];
+
+/// A column of the process table: a data column or one of the independent trend graphs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PCol {
     Data(Column),
     CpuTrend,
@@ -1985,6 +2071,19 @@ impl PCol {
     fn is_trend(self) -> bool {
         !matches!(self, PCol::Data(_))
     }
+    /// The label of the trend graph in the Columns picker.
+    fn picker_title(self) -> &'static str {
+        match self {
+            PCol::CpuTrend => "CPU graph",
+            PCol::MemTrend => "Memory graph",
+            PCol::Data(c) => c.title(),
+        }
+    }
+    /// Hidden unless the user enables it: data columns follow [`default_hidden`], the graphs
+    /// start shown.
+    fn hidden_by_default(self) -> bool {
+        matches!(self, PCol::Data(c) if default_hidden(c))
+    }
     fn right(self) -> bool {
         matches!(self, PCol::Data(c) if c.numeric() && c != Column::Pid)
     }
@@ -2004,7 +2103,7 @@ impl PCol {
                 Column::Status => 140.0,
                 Column::User => 130.0,
                 Column::Cpu | Column::Gpu => 80.0,
-                Column::Memory | Column::Disk | Column::DiskRead | Column::DiskWrite => 100.0,
+                Column::Memory | Column::WorkingSet | Column::SharedMemory | Column::Disk | Column::DiskRead | Column::DiskWrite => 100.0,
                 Column::Description => 260.0,
                 Column::Path | Column::CommandLine => 320.0,
                 _ => c.default_width().max(80.0),
@@ -2116,6 +2215,7 @@ fn cell_ui(ui: &mut egui::Ui, r: &ProcessRow, pc: PCol, pal: &Palette, cx: CellC
     let hot = match c {
         Column::Cpu => a.cpu >= 10.0,
         Column::Memory => a.mem >= 1 << 30,
+        Column::WorkingSet => a.ws >= 1 << 30,
         Column::DiskRead => a.read >= 10.0 * 1048576.0,
         Column::DiskWrite => a.write >= 10.0 * 1048576.0,
         Column::Disk => a.read + a.write >= 10.0 * 1048576.0,
@@ -2252,6 +2352,9 @@ fn cell_text(r: &ProcessRow, c: Column, cx: &CellCtx<'_>) -> String {
         Column::Pid if cx.agg.is_some() && cx.kids > 0 && !cx.open => "\u{2014}".to_string(),
         Column::Cpu => format!("{cpu:.1}%"),
         Column::Memory => format_bytes(a.mem as f64),
+        Column::WorkingSet => format_bytes(a.ws as f64),
+        Column::SharedMemory => format_bytes(a.shared() as f64),
+        Column::Commit => format_bytes(a.commit as f64),
         Column::DiskRead => format_rate(a.read),
         Column::DiskWrite => format_rate(a.write),
         Column::Disk => format_rate(a.read + a.write),
@@ -2304,6 +2407,9 @@ pub fn cell(r: &ProcessRow, c: Column) -> String {
         Column::User => r.user.clone().unwrap_or_else(denied),
         Column::Cpu => format!("{:.1}%", r.cpu_pct),
         Column::Memory => format_bytes(r.private_working_set as f64),
+        Column::WorkingSet => format_bytes(r.working_set as f64),
+        Column::SharedMemory => format_bytes(r.working_set.saturating_sub(r.private_working_set) as f64),
+        Column::Commit => format_bytes(r.commit as f64),
         Column::DiskRead => format_rate(r.read_bps),
         Column::DiskWrite => format_rate(r.write_bps),
         Column::Disk => format_rate(r.io_bps),
@@ -2320,7 +2426,6 @@ pub fn cell(r: &ProcessRow, c: Column) -> String {
         Column::Priority => r.base_priority.to_string(),
         Column::ParentPid => r.parent_pid.to_string(),
         Column::CpuTime => format_cpu_time(r.cpu_time),
-        Column::Commit => format_bytes(r.commit as f64),
         Column::Path => r.path.clone().unwrap_or_else(denied),
     }
 }
@@ -2462,10 +2567,50 @@ mod tests {
         let entries = vec![Entry::Group("Apps", 1), Entry::Row { idx: 0, depth: 0, kids: 1, open: false }, Entry::More { key: (10, 1), n: 3 }];
         let agg: HashMap<usize, Agg> = HashMap::from([(0, Agg { cpu: 20.0, mem: 3 << 20, ..Default::default() })]);
         let cols = [PCol::Data(Column::Name), PCol::Data(Column::Cpu), PCol::CpuTrend, PCol::Data(Column::Pid), PCol::Data(Column::Memory)];
-        assert_eq!(csv_of(&rows, rows.len(), &entries, &agg, &cols, false, 4, false, "60 s"), format!("Name,CPU,PID,Memory\r\n'=evil.exe,20.0%,\u{2014},{}\r\n", format_bytes((3 << 20) as f64)));
+        assert_eq!(csv_of(&rows, rows.len(), &entries, &agg, &cols, false, 4, false, "60 s"), format!("Name,CPU,PID,Private memory\r\n'=evil.exe,20.0%,\u{2014},{}\r\n", format_bytes((3 << 20) as f64)));
         // An open group lists its own figures and PID, and a child its name quoted.
         let entries = vec![Entry::Row { idx: 1, depth: 1, kids: 0, open: false }];
         assert_eq!(csv_of(&rows, rows.len(), &entries, &HashMap::new(), &cols[..2], true, 4, false, ""), "Name,CPU\r\n\"child, one\",0.0%\r\n");
+    }
+
+    /// The memory columns tell private, shared and commit apart; a collapsed group shows the
+    /// sums of its members.
+    #[test]
+    fn memory_columns_split_the_working_set() {
+        let mut r = row(10, 1, 1, "app");
+        r.private_working_set = 100 << 20;
+        r.working_set = 140 << 20;
+        r.commit = 160 << 20;
+        let cx = CellCtx {
+            max_mem: 1.0,
+            max_io: 1.0,
+            selected: false,
+            depth: 0,
+            kids: 0,
+            open: true,
+            size: 1,
+            agg: None,
+            logical: 8,
+            per_core: false,
+            trend: None,
+            clock: None,
+            mem_color: Color32::TRANSPARENT,
+            st: theme::status(&theme::DARK),
+            net_off: true,
+            tree: false,
+            dim: false,
+            mark: None,
+            exited: false,
+        };
+        assert_eq!(cell_text(&r, Column::Memory, &cx), format_bytes((100 << 20) as f64));
+        assert_eq!(cell_text(&r, Column::WorkingSet, &cx), format_bytes((140 << 20) as f64));
+        assert_eq!(cell_text(&r, Column::SharedMemory, &cx), format_bytes((40 << 20) as f64));
+        assert_eq!(cell_text(&r, Column::Commit, &cx), format_bytes((160 << 20) as f64));
+        // A group's totals use the same split.
+        let agg = Agg::own(&r);
+        let cx = CellCtx { agg: Some(agg), ..cx };
+        assert_eq!(cell_text(&r, Column::SharedMemory, &cx), format_bytes((40 << 20) as f64));
+        assert_eq!(agg.shared(), 40 << 20);
     }
 
     /// A small tree: init > shell > (cargo > rustc, vim), and a lone root.
@@ -2745,6 +2890,12 @@ mod tests {
         assert_eq!(ids.len(), ORDER.len());
         assert_eq!(ORDER[0], Column::Name);
         assert!(!default_hidden(Column::Cpu) && !default_hidden(Column::Description) && default_hidden(Column::Threads));
+        // The table lists every data column plus the two trend graphs, each once, in its own place.
+        let all_ids: HashSet<&str> = PORDER.iter().map(|c| c.id()).collect();
+        assert_eq!(all_ids.len(), PORDER.len());
+        assert!(Column::ALL.into_iter().all(|c| all_ids.contains(c.id())));
+        assert!(all_ids.contains("cpuTrend") && all_ids.contains("memoryTrend"));
+        assert_eq!(PORDER[0], PCol::Data(Column::Name));
     }
 
     #[test]
@@ -3029,7 +3180,7 @@ mod tests {
         assert_eq!(b.agg[&at((10, 5))].cpu, 3.0);
         let cols = [PCol::Data(Column::Name), PCol::Data(Column::Cpu), PCol::Data(Column::Memory)];
         let csv = csv_of(&shown, live.len(), &b.entries, &b.agg, &cols, false, 4, false, "");
-        assert_eq!(csv, format!("Name,CPU,Memory\r\napp.exe,3.0%,{}\r\n", format_bytes(300.0)));
+        assert_eq!(csv, format!("Name,CPU,Private memory\r\napp.exe,3.0%,{}\r\n", format_bytes(300.0)));
         // With every row live the same group totals everything.
         let g = group_rows(Os::Windows, &shown, &visible, true, Column::Cpu, true, shown.len());
         assert_eq!(g.aggs[&at((10, 5))].cpu, 53.0);

@@ -216,6 +216,12 @@ impl Textures {
         self.window = image_spec(surf.window_image.as_ref()).and_then(|s| skin_file(skin, &s.file)).and_then(|p| load_png(ctx, &p, "popout-window-image"));
         self.header = image_spec(surf.header_image.as_ref()).and_then(|s| skin_file(skin, &s.file)).and_then(|p| load_png(ctx, &p, "popout-header-image"));
     }
+
+    /// Drops the skin images; opening the popout again loads them. Called while the popout is
+    /// closed and the window is hidden in the notification area.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
 }
 
 fn draw_image(painter: &egui::Painter, tex: &(TextureHandle, Vec2), rect: Rect, mode: &str, opacity: f32) {
@@ -691,7 +697,7 @@ pub fn draw(ui: &mut egui::Ui, rect: Rect, skin: &Skin, fd: &FrameData<'_>, opac
         let ic = Rect::from_center_size(pos2(rr.left() + 11.0, rr.center().y), vec2(16.0, 16.0));
         match icons.for_process(r.pid, r.path.as_deref()) {
             Some(t) => {
-                painter.image(t, ic, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha((opacity * 255.0) as u8));
+                painter.image(t.id, ic, t.uv, Color32::from_white_alpha((opacity * 255.0) as u8));
             }
             None => proc_icon(&painter, ic.shrink(2.0), r.has_window),
         }

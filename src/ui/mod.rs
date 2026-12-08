@@ -8,6 +8,7 @@ pub mod chrome;
 pub mod connections_page;
 pub mod cores;
 pub mod csv;
+pub mod diagnostics;
 pub mod disk_cleanup;
 pub mod disk_delete;
 pub mod disk_drives;
@@ -67,6 +68,8 @@ pub const HEADER_H: f32 = 64.0;
 pub enum Page {
     Summary,
     Performance,
+    /// Windows only: the 100–250 ms bottleneck counters ([`crate::metrics::diag`]).
+    Diagnostics,
     Processes,
     Docker,
     SystemInfo,
@@ -85,9 +88,10 @@ pub enum Page {
 }
 
 impl Page {
-    pub const NAV: [Page; 16] = [
+    pub const NAV: [Page; 17] = [
         Page::Summary,
         Page::Performance,
+        Page::Diagnostics,
         Page::Processes,
         Page::Docker,
         Page::SystemInfo,
@@ -108,6 +112,7 @@ impl Page {
     pub fn from_id(id: &str) -> Self {
         match id {
             "performance" => Page::Performance,
+            "diagnostics" | "bottlenecks" => Page::Diagnostics,
             "processes" | "details" => Page::Processes,
             "docker" => Page::Docker,
             "system-info" => Page::SystemInfo,
@@ -132,6 +137,7 @@ impl Page {
     pub fn supported(self, caps: &Caps) -> bool {
         match self {
             Page::SystemInfo | Page::StartupApps | Page::Services | Page::Drivers | Page::InstalledApps | Page::Connections | Page::PowerFreq => caps.inventory,
+            Page::Diagnostics => caps.diagnostics,
             _ => true,
         }
     }
@@ -151,6 +157,7 @@ impl Page {
         match self {
             Page::Summary => "summary",
             Page::Performance => "performance",
+            Page::Diagnostics => "diagnostics",
             Page::Processes => "processes",
             Page::Docker => "docker",
             Page::SystemInfo => "system-info",
@@ -172,6 +179,7 @@ impl Page {
         match self {
             Page::Summary => crate::i18n::t("Summary"),
             Page::Performance => crate::i18n::t("Performance"),
+            Page::Diagnostics => crate::i18n::t("Diagnostics"),
             Page::Processes => crate::i18n::t("Processes"),
             Page::Docker => crate::i18n::t("Docker"),
             Page::SystemInfo => crate::i18n::t("System Info"),
@@ -193,6 +201,7 @@ impl Page {
         match self {
             Page::Summary => Icon::Home,
             Page::Performance => Icon::Chart,
+            Page::Diagnostics => Icon::Pulse,
             Page::Processes => Icon::List,
             Page::Docker => Icon::Container,
             Page::SystemInfo => Icon::Info,
@@ -215,6 +224,7 @@ impl Page {
         match self {
             Page::Summary => crate::i18n::t("Summary"),
             Page::Performance => crate::i18n::t("Perform."),
+            Page::Diagnostics => crate::i18n::t("Diag"),
             Page::Processes => crate::i18n::t("Processes"),
             Page::Docker => crate::i18n::t("Docker"),
             Page::SystemInfo => crate::i18n::t("System"),
@@ -550,6 +560,8 @@ pub struct App {
     pub bench_ui: bench_page::BenchUi,
     pub pro: pro_pages::ProState,
     pub icons: icons::IconCache,
+    /// The glyph atlas, icon and popout textures were dropped while hidden in the tray.
+    idle_caches_freed: bool,
     pub proc: processes::ProcState,
     pub replace: replace::ReplaceUi,
     /// The notification area icon, the shortcut and the window hidden in the tray.
@@ -563,6 +575,8 @@ pub struct App {
     /// Follows how long CPU and disk load stay critical.
     pressure: health::Tracker,
     pub perf: performance::PerfState,
+    /// The Diagnostics page: its fast sampler, view and hotkey (Windows only).
+    pub diag: diagnostics::DiagUi,
     status_seen: (String, Instant),
     ip: (Option<String>, Option<Instant>),
     profile: Option<Profile>,
@@ -644,6 +658,7 @@ impl App {
             summary: summary::SummaryState::default(),
             pressure: health::Tracker::default(),
             perf: performance::PerfState::default(),
+            diag: diagnostics::DiagUi::default(),
             settings,
             settings_dirty: false,
             maximized_memory: MaximizedMemory::new(settings_maximized),
@@ -694,6 +709,7 @@ impl App {
             bench_ui: bench_page::BenchUi { table: table::TableState::sorted_by(0, true), ..Default::default() },
             pro: pro_pages::ProState::default(),
             icons: icons::IconCache::new(&cc.egui_ctx),
+            idle_caches_freed: false,
             proc: processes::ProcState::default(),
             replace,
             tray_ui,
@@ -859,8 +875,9 @@ impl App {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        // The keys belong to the shortcut field of Settings while it listens.
-        if self.tray_ui.capturing() {
+        // The keys belong to the shortcut field of Settings or the Diagnostics hotkey field
+        // while it listens.
+        if self.tray_ui.capturing() || self.diag.capturing {
             return;
         }
         let mut go = None;
@@ -905,7 +922,7 @@ impl App {
             _ => egui::WindowLevel::AlwaysOnTop,
         };
         let mut builder = ViewportBuilder::default()
-            .with_title(format!("TMOP \u{2014} {}", skin.name))
+            .with_title(format!("{} {} \u{2014} {} ({} fork)", crate::APP_NAME, crate::APP_VERSION, skin.name, crate::fork_owner()))
             .with_app_id(crate::APP_ID)
             .with_inner_size(popout::desired_size(&skin))
             .with_resizable(false)
@@ -1403,10 +1420,13 @@ impl App {
 
     /// Frees the data of the page that was just left: Summary is the only page kept resident.
     /// The page loads its data again when it is opened the next time.
-    fn release_page_when_changed(&mut self) {
+    fn release_page_when_changed(&mut self, ctx: &egui::Context) {
         if self.page != self.last_page {
             let left = std::mem::replace(&mut self.last_page, self.page);
             self.release_page(left);
+            // The page just left will not be drawn again soon; its glyphs should not stay in the
+            // atlas on top of the next page's. egui rebuilds the new page's glyphs on demand.
+            theme::release_glyph_cache(ctx);
         }
     }
 
@@ -1421,6 +1441,7 @@ impl App {
                 self.docker.release_snap();
                 self.pro.cpu_details = None;
             }
+            Page::Diagnostics => self.diag.release(self.settings.diagnostics.keep_sampling),
             Page::Processes => {
                 self.proc.release();
                 // Its details Network tab and "Go to services" read these.
@@ -1457,8 +1478,26 @@ impl App {
         // The tables read their column orders from the context (see `table::sync_orders`).
         table::sync_orders(ctx, &mut self.settings.window.table_column_order);
         self.shortcuts(ctx);
-        self.release_page_when_changed();
-        self.icons.poll(ctx);
+        self.release_page_when_changed(ctx);
+        // With the window in the notification area and no popout drawn, nothing reads the glyph
+        // atlas, the icon cache or the popout images: drop them until the window comes back.
+        // The requested frame is what makes egui actually free the atlas.
+        let idle = self.tray_ui.vis.hidden && !self.popout_open && self.shot.is_none();
+        if idle != self.idle_caches_freed {
+            self.idle_caches_freed = idle;
+            if idle {
+                theme::release_glyph_cache(ctx);
+                self.icons.clear();
+                self.popout_textures.clear();
+                ctx.request_repaint();
+            }
+        }
+        // The fast sampler runs only while its page is open, or while "Keep sampling" asks for
+        // it; the mark hotkey follows the sampler.
+        self.sync_diagnostics();
+        if !idle {
+            self.icons.poll(ctx);
+        }
         self.engine_poll();
         self.docker.poll(self.page == Page::Docker);
         // Only the Docker page and its card on Performance read the snapshot: elsewhere the
@@ -1562,6 +1601,7 @@ impl App {
             egui::CentralPanel::default().frame(frame).show(root, |ui| match self.page {
                 Page::Summary => self.summary_page(ui, &fd),
                 Page::Performance => self.performance_page(ui, &fd),
+                Page::Diagnostics => self.diagnostics_page(ui, &fd),
                 Page::Processes => self.processes_page(ui, &fd),
                 Page::Settings => self.settings_page(ui, &fd),
                 Page::Benchmarks => self.benchmarks_page(ui, &fd),
@@ -1774,12 +1814,14 @@ mod tests {
     #[test]
     fn visible_pages_follow_caps_and_the_docker_switch() {
         assert_eq!(visible_pages(&Caps::WINDOWS, true), Page::NAV.to_vec());
-        assert_eq!(visible_pages(&Caps::LINUX, true), Page::NAV.to_vec());
+        // Diagnostics is Windows only (PDH); the other pages stay.
+        let linux = Page::NAV.into_iter().filter(|p| *p != Page::Diagnostics).collect::<Vec<_>>();
+        assert_eq!(visible_pages(&Caps::LINUX, true), linux);
         assert!(!visible_pages(&Caps::WINDOWS, false).contains(&Page::Docker));
         // A made-up OS without the inventory backends keeps the monitoring pages, in NAV order.
         let fake = Caps { inventory: false, ..Caps::WINDOWS };
         let shown = visible_pages(&fake, true);
-        let expect = [Page::Summary, Page::Performance, Page::Processes, Page::Docker, Page::AppHistory, Page::Users, Page::FlightRecorder, Page::DiskSpace, Page::Benchmarks];
+        let expect = [Page::Summary, Page::Performance, Page::Diagnostics, Page::Processes, Page::Docker, Page::AppHistory, Page::Users, Page::FlightRecorder, Page::DiskSpace, Page::Benchmarks];
         assert_eq!(shown, expect);
         assert!(Page::NAV.iter().all(|p| shown.contains(p) == p.supported(&fake)));
     }

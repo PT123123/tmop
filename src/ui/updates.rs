@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const TOGGLE_HINT: &str = "Off by default. When TMOP starts, and while it keeps running (also in the notification area), at most once a day it asks GitHub for the newest release and shows what's new. Nothing else is sent.";
+const TOGGLE_HINT: &str = "Off by default. When TMOP starts, and while it keeps running (also in the notification area), at most once a day it asks GitHub for the newest release of this fork and shows what's new. Nothing else is sent.";
 
 #[derive(Default)]
 pub struct UpdateUi {
@@ -117,13 +117,14 @@ pub fn settings_rows(ui: &mut egui::Ui, pal: &Palette, general: &mut General, u:
     changed
 }
 
-/// "Update source": the GitHub repository updates come from, for forks of TMOP.
+/// "Fork update source": the GitHub repository this fork takes updates from, so a fork never
+/// follows the original project unless someone types another repository here.
 fn update_source_row(ui: &mut egui::Ui, pal: &Palette, general: &mut General) -> bool {
     ui.add_space(6.0);
     let mut changed = false;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 6.0);
-        ui.label(RichText::new(crate::i18n::t("Update source")).font(theme::ui(13.0)).color(pal.text));
+        ui.label(RichText::new(crate::i18n::t("Fork update source")).font(theme::ui(13.0)).color(pal.text));
         let edit = widgets::text_edit(egui::TextEdit::singleline(&mut general.update_repo).hint_text(update::RELEASE_REPO).desired_width(220.0 + 8.0).font(theme::mono(12.0)), true);
         changed = ui.add(edit).changed();
         if !general.update_repo.trim().is_empty() && Button::ghost("Reset").size(ButtonSize::Small).show(ui, pal).clicked() {
@@ -133,11 +134,11 @@ fn update_source_row(ui: &mut egui::Ui, pal: &Palette, general: &mut General) ->
     });
     let entry = general.update_repo.trim();
     let text = if entry.is_empty() {
-        crate::i18n::tf("The GitHub repository (owner/name) TMOP takes updates from. Empty: {}, which this copy was released from. Only enter a fork you trust: TMOP installs what it publishes.", &[&update::RELEASE_REPO])
+        crate::i18n::tf("The GitHub repository (owner/name) this fork takes updates from. Empty: {}, this fork's repository, not the original project. Only enter a fork you trust: TMOP installs what it publishes.", &[&update::RELEASE_REPO])
     } else if update::valid_repo(entry) {
-        crate::i18n::tf("Updates come from github.com/{}. Only enter a fork you trust: TMOP installs what it publishes.", &[&entry])
+        crate::i18n::tf("This fork now takes updates from github.com/{}. Only enter a fork you trust: TMOP installs what it publishes.", &[&entry])
     } else {
-        crate::i18n::tf("Not a GitHub repository (owner/name), so updates come from {}.", &[&update::RELEASE_REPO])
+        crate::i18n::tf("Not a GitHub repository (owner/name), so updates come from this fork's repository, {}.", &[&update::RELEASE_REPO])
     };
     hint(ui, pal, &text);
     if changed {

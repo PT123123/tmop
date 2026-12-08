@@ -609,18 +609,25 @@ const LOW_POWER_HINT: &str = "Uses less CPU and GPU: graphs without glide, glow 
 const LOW_POWER_BATTERY: &str = "Turn on automatically on battery";
 const LOW_POWER_BATTERY_HINT: &str = "Low-power mode also comes on by itself while this computer runs on its battery, and goes off again on mains power.";
 
-/// The project's pages, opened only when a link is clicked.
-const REPO_URL: &str = "https://github.com/PT123123/tmop";
-const ISSUES_URL: &str = "https://github.com/PT123123/tmop/issues/new/choose";
+/// This fork's pages, opened only when a link is clicked. The owner comes from the build's
+/// update channel ([`crate::engine::RELEASE_REPO`]), so no link points at the original project.
+fn repo_url() -> String {
+    format!("https://github.com/{}", crate::update::RELEASE_REPO)
+}
 
-/// The release page of `version`.
+fn issues_url() -> String {
+    format!("{}/issues/new/choose", repo_url())
+}
+
+/// The release page of `version` in this fork.
 fn release_notes_url(version: &str) -> String {
-    format!("{REPO_URL}/releases/tag/v{version}")
+    format!("{}/releases/tag/v{version}", repo_url())
 }
 
 /// The About links: plain links that open in the browser when clicked and do nothing else.
 fn about_links(ui: &mut egui::Ui, pal: &Palette) {
-    let links = [("Project on GitHub", REPO_URL.to_string()), ("Report a problem", ISSUES_URL.to_string()), ("Release notes", release_notes_url(env!("CARGO_PKG_VERSION"))), ("Star TMOP on GitHub", REPO_URL.to_string())];
+    let repo = repo_url();
+    let links = [("This fork on GitHub", repo.clone()), ("Report a problem", issues_url()), ("Release notes", release_notes_url(crate::APP_VERSION)), ("Star this fork", repo)];
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(18.0, 6.0);
@@ -912,16 +919,22 @@ impl App {
                             ui.add_space(8.0);
                         });
                         section(ui, &pal, &mut sections, "", |ui| {
-                            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), if caps.pawnio { 72.0 } else { 56.0 }), Sense::hover());
+                            // The title, this fork's line, the licence line, and the PawnIO notice
+                            // on Windows: each 18 px tall.
+                            let lines = 2 + usize::from(caps.pawnio);
+                            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0 + 18.0 * lines as f32 + 12.0), Sense::hover());
                             let p = ui.painter();
-                            widgets::logo(p, pos2(r.left() + 20.0, r.center().y), 40.0, pal.accent);
-                            let title = p.text(pos2(r.left() + 56.0, r.center().y - 17.0), Align2::LEFT_CENTER, format!("{} \u{2014} {}", crate::APP_NAME, crate::APP_LONG_NAME), theme::semibold(16.0), pal.text);
-                            p.text(pos2(title.right() + 10.0, title.center().y), Align2::LEFT_CENTER, format!("{} \u{b7} {}", env!("CARGO_PKG_VERSION"), std::env::consts::ARCH), theme::mono(12.0), pal.text_faint);
+                            let repo = crate::update::RELEASE_REPO;
+                            widgets::logo(p, pos2(r.left() + 20.0, r.top() + 28.0), 40.0, pal.accent);
+                            let title = p.text(pos2(r.left() + 56.0, r.top() + 14.0), Align2::LEFT_TOP, format!("{} \u{2014} {}", crate::APP_NAME, crate::APP_LONG_NAME), theme::semibold(16.0), pal.text);
+                            p.text(pos2(title.right() + 10.0, title.center().y), Align2::LEFT_CENTER, format!("{} \u{b7} {} \u{b7} {}", crate::APP_VERSION, std::env::consts::ARCH, repo), theme::mono(12.0), pal.text_faint);
+                            let fork = crate::i18n::tf("{}'s TMOP fork \u{b7} updates, downloads and release notes come from this repository, not the original project", &[&crate::fork_owner()]);
+                            widgets::text_fit(p, pos2(r.left() + 56.0, r.top() + 38.0), Align2::LEFT_CENTER, &fork, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
                             let text = crate::i18n::t("Free and open source \u{b7} GPL-3.0 \u{b7} sends no data \u{b7} fonts: Inter, JetBrains Mono, Michroma (SIL OFL)");
-                            widgets::text_fit(p, pos2(r.left() + 56.0, r.center().y + 10.0), Align2::LEFT_CENTER, text, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
+                            widgets::text_fit(p, pos2(r.left() + 56.0, r.top() + 56.0), Align2::LEFT_CENTER, text, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
                             if caps.pawnio {
-                                let notice = crate::i18n::t("PawnIO modules: LGPL-2.1-or-later, licence and source in assets/pawnio at github.com/PT123123/tmop");
-                                widgets::text_fit(p, pos2(r.left() + 56.0, r.center().y + 26.0), Align2::LEFT_CENTER, notice, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
+                                let notice = crate::i18n::tf("PawnIO modules: LGPL-2.1-or-later, licence and source in assets/pawnio at github.com/{}", &[&repo]);
+                                widgets::text_fit(p, pos2(r.left() + 56.0, r.top() + 74.0), Align2::LEFT_CENTER, &notice, theme::ui(12.0), pal.text_faint, r.width() - 56.0);
                             }
                             about_links(ui, &pal);
                         });
@@ -1183,8 +1196,8 @@ mod tests {
     }
 
     #[test]
-    fn release_notes_url_names_the_version_tag() {
-        assert_eq!(release_notes_url("0.13.0"), "https://github.com/PT123123/tmop/releases/tag/v0.13.0");
+    fn release_notes_url_names_the_version_tag_on_this_forks_repository() {
+        assert_eq!(release_notes_url("0.13.0"), format!("https://github.com/{}/releases/tag/v0.13.0", crate::update::RELEASE_REPO));
     }
 
     /// The About links lay out and open nothing until clicked.

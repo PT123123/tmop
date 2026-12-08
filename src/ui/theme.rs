@@ -1,6 +1,7 @@
 //! Colours, fonts and egui style (dark and light palettes).
 
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, FontId, CornerRadius, Margin, Stroke, TextStyle, Vec2};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 pub const MICHROMA: &[u8] = include_bytes!("../../assets/fonts/Michroma-Regular.ttf");
@@ -13,34 +14,41 @@ pub const JBMONO_MEDIUM: &[u8] = include_bytes!("../../assets/fonts/JetBrainsMon
 /// CJK font is 16–20 MB that would stay in memory for the life of the app.
 pub const NOTO_SANS_SC: &[u8] = include_bytes!("../../assets/fonts/NotoSansSC-Regular.otf");
 
-/// Named font families registered by [`install_fonts`].
-pub const F_UI: &str = "ui";
+/// Named font families registered by [`install_fonts`]. Body and monospace text use egui's
+/// `Proportional` and `Monospace` families directly: their chains are identical, so the same
+/// glyphs are rasterized once instead of once per alias.
 pub const F_UI_LIGHT: &str = "ui-light";
 /// Inter has no heavier weight embedded: bold and semibold are both Medium.
-pub const F_UI_BOLD: &str = "ui-bold";
 pub const F_UI_SEMIBOLD: &str = "ui-semibold";
 /// The display font: Inter Light or the `appearance.displayFont` family (see [`crate::fonts`]).
 pub const F_DISPLAY: &str = "display";
-pub const F_MONO: &str = "mono";
 pub const F_MONO_MEDIUM: &str = "mono-medium";
 
+/// True while the display font is the built-in Inter Light: display text then shares the
+/// `ui-light` family (the same face and chain) instead of a family of its own.
+static DISPLAY_IS_LIGHT: AtomicBool = AtomicBool::new(true);
+
 pub fn display(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(F_DISPLAY.into()))
+    if DISPLAY_IS_LIGHT.load(Ordering::Relaxed) {
+        light(size)
+    } else {
+        FontId::new(size, FontFamily::Name(F_DISPLAY.into()))
+    }
 }
 pub fn ui(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(F_UI.into()))
+    FontId::new(size, FontFamily::Proportional)
 }
 pub fn light(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(F_UI_LIGHT.into()))
 }
 pub fn bold(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(F_UI_BOLD.into()))
+    semibold(size)
 }
 pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(F_UI_SEMIBOLD.into()))
 }
 pub fn mono(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(F_MONO.into()))
+    FontId::new(size, FontFamily::Monospace)
 }
 pub fn mono_medium(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(F_MONO_MEDIUM.into()))
@@ -54,7 +62,16 @@ pub fn button_text(text: impl Into<egui::RichText>) -> egui::RichText {
 
 /// Installs the application fonts (see [`font_definitions`]). Takes effect from the next frame.
 pub fn install_fonts(ctx: &egui::Context, display: Option<crate::fonts::FontFile>) {
+    DISPLAY_IS_LIGHT.store(display.is_none(), Ordering::Relaxed);
     ctx.set_fonts(font_definitions(display));
+}
+
+/// Drops the glyph atlas and every cached text layout; egui rebuilds them on demand. Called
+/// when the window is hidden in the notification area, so the atlas does not sit in memory
+/// while nothing is drawn. The fonts themselves stay loaded (their data is shared and static).
+pub fn release_glyph_cache(ctx: &egui::Context) {
+    let definitions = ctx.fonts(|f| f.definitions().clone());
+    ctx.set_fonts(definitions);
 }
 
 /// The application fonts, all embedded (SIL OFL): Inter for text, JetBrains Mono for numbers and
@@ -88,16 +105,16 @@ pub fn font_definitions(display: Option<crate::fonts::FontFile>) -> FontDefiniti
     // of the family a text asks for.
     let mut ui_fam = fam("inter", &default_prop);
     ui_fam.push("cjk".into());
+    // Body text uses the built-in Proportional family, whose chain is exactly this one.
     defs.families.insert(FontFamily::Proportional, ui_fam.clone());
-    defs.families.insert(FontFamily::Name(F_UI.into()), ui_fam.clone());
     defs.families.insert(FontFamily::Name(F_UI_LIGHT.into()), fam("inter-light", &ui_fam));
-    defs.families.insert(FontFamily::Name(F_UI_BOLD.into()), fam("inter-medium", &ui_fam));
+    // Bold and semibold both use Medium; sharing one family rasterizes them once.
     defs.families.insert(FontFamily::Name(F_UI_SEMIBOLD.into()), fam("inter-medium", &ui_fam));
     defs.families.insert(FontFamily::Name(F_DISPLAY.into()), fam(F_DISPLAY, &ui_fam));
     let mut mono_fam = fam("jbmono", &default_mono);
     mono_fam.push("cjk".into());
+    // Monospace text uses the built-in Monospace family, whose chain is exactly this one.
     defs.families.insert(FontFamily::Monospace, mono_fam.clone());
-    defs.families.insert(FontFamily::Name(F_MONO.into()), mono_fam.clone());
     defs.families.insert(FontFamily::Name(F_MONO_MEDIUM.into()), fam("jbmono-medium", &mono_fam));
     defs
 }
@@ -945,8 +962,8 @@ mod tests {
         for d in [&builtin, &classic, &custom] {
             let display = family(d, FontFamily::Name(F_DISPLAY.into()));
             assert_eq!(display[0], F_DISPLAY);
-            assert_eq!(display[1..], family(d, FontFamily::Name(F_UI.into())));
-            for f in [FontFamily::Proportional, FontFamily::Name(F_UI.into()), FontFamily::Name(F_UI_LIGHT.into()), FontFamily::Name(F_UI_BOLD.into()), FontFamily::Name(F_MONO.into()), FontFamily::Monospace] {
+            assert_eq!(display[1..], family(d, FontFamily::Proportional));
+            for f in [FontFamily::Proportional, FontFamily::Name(F_UI_LIGHT.into()), FontFamily::Name(F_UI_SEMIBOLD.into()), FontFamily::Name(F_MONO_MEDIUM.into()), FontFamily::Monospace] {
                 assert!(!family(d, f.clone()).iter().any(|n| n == F_DISPLAY), "{f:?}");
             }
         }

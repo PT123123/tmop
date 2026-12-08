@@ -21,6 +21,8 @@ pub struct Tray {
     /// Created on first use: until then TMOP has no hidden hotkey window at all.
     hotkeys: Option<GlobalHotKeyManager>,
     registered: Option<HotKey>,
+    /// The diagnostics mark hotkey, registered beside the tray shortcut.
+    mark: Option<HotKey>,
     events: Receiver<Event>,
 }
 
@@ -56,11 +58,11 @@ impl Tray {
             }));
         }
         GlobalHotKeyEvent::set_event_handler(Some(move |e: GlobalHotKeyEvent| {
-            if e.state == HotKeyState::Pressed && tx.send(Event::Shortcut).is_ok() {
+            if e.state == HotKeyState::Pressed && tx.send(Event::Hotkey(e.id())).is_ok() {
                 wake();
             }
         }));
-        Tray { icon: None, hotkeys: None, registered: None, events }
+        Tray { icon: None, hotkeys: None, registered: None, mark: None, events }
     }
 
     /// Adds or removes the notification area icon.
@@ -118,6 +120,33 @@ impl Tray {
             Err(global_hotkey::Error::AlreadyRegistered(_)) | Err(global_hotkey::Error::OsError(_)) => Err(format!("{} is taken: another program or Windows itself uses it. Choose another combination.", s.label())),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    /// Registers `shortcut` as the diagnostics mark hotkey (`None`: none), beside the tray
+    /// shortcut. A combination another program holds is refused, as for the tray shortcut.
+    pub fn set_mark_shortcut(&mut self, shortcut: Option<&Shortcut>) -> Result<(), String> {
+        if let (Some(old), Some(m)) = (self.mark.take(), &self.hotkeys) {
+            let _ = m.unregister(old);
+        }
+        let Some(s) = shortcut else { return Ok(()) };
+        let hotkey: HotKey = s.hotkey_text().parse().map_err(|_| format!("{} cannot be used as a shortcut.", s.label()))?;
+        if self.hotkeys.is_none() {
+            self.hotkeys = Some(GlobalHotKeyManager::new().map_err(|e| e.to_string())?);
+        }
+        let m = self.hotkeys.as_ref().expect("created above");
+        match m.register(hotkey) {
+            Ok(()) => {
+                self.mark = Some(hotkey);
+                Ok(())
+            }
+            Err(global_hotkey::Error::AlreadyRegistered(_)) | Err(global_hotkey::Error::OsError(_)) => Err(format!("{} is taken: another program or Windows itself uses it. Choose another combination.", s.label())),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// The id Windows reports for the mark hotkey, for routing its events.
+    pub fn mark_id(&self) -> Option<u32> {
+        self.mark.as_ref().map(|h| h.id())
     }
 
     /// Events since the last call, oldest first.

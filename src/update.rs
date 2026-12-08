@@ -54,7 +54,7 @@ pub fn pages_url(repo: &str) -> String {
 
 /// This build's version, `X.Y.Z`.
 pub fn current_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    crate::APP_VERSION
 }
 
 fn latest_api(repo: &str) -> String {

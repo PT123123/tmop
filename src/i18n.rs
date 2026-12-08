@@ -120,6 +120,8 @@ pub fn prose_for(language: Language, text: &str) -> String {
 
 /// The English phrases [`prose`] replaces; longer phrases come first.
 const PHRASES: &[(&str, &str)] = &[
+    (" is taken: another program or Windows itself uses it. Choose another combination.", " 已被占用：另一个程序或 Windows 正在使用它。请换一个组合键。"),
+    (" cannot be used as a shortcut.", " 不能用作快捷键。"),
     (" is the busiest app right now (", " 是当前占用最高的应用（"),
     ("% CPU).", "% CPU）。"),
     (" of memory is in use, so ", " 的内存正在使用，因此 "),

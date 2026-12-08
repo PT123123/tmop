@@ -43,6 +43,10 @@ curl -fsSL https://pt123123.github.io/tmop/install.sh | sh
   like), network and graphics card, with engines where the system reports them and its temperature (Windows and Linux; Intel, AMD and NVIDIA graphics on Linux); processes with
   end task, suspend and priority; services you can start and stop, startup apps you can turn on and off, installed apps, connections; table
   columns you can put in any order; a Disk Space scan with a treemap; benchmarks; a flight recorder; and a Docker page.
+- **Find the bottleneck (Windows).** A Diagnostics page samples the counters that explain a
+  stutter every 100–250 ms: committed memory and pages read back, DPC and interrupt time, the
+  disk queue and per-engine GPU use. Each row keeps its maximum, P99 and threshold crossings,
+  and a hotkey keeps the 10 seconds before and after a hitch as one mark.
 - **Skinnable.** Skins, palettes and fonts change how it looks. Skins use the `.tmogskin`
   format, and TMOP can take the place of Windows Task Manager (Ctrl+Shift+Esc, Windows only).
 - **No installer, no telemetry.** TMOP is one program, and it sends no data (see
@@ -254,6 +258,7 @@ showing zeros.
 | | Windows | Linux | macOS |
 |---|---|---|---|
 | Summary and Performance (CPU, memory, disk, network) | ✔ | ✔ (*Swap* instead of *Page file*) | ✔ (*Swap*; no committed memory) |
+| Diagnostics: 100–250 ms counters, P99 and ±10 s marks | ✔ | — | — |
 | Disks separately or grouped (right-click the Disk card) | ✔ | ✔ | ✔ |
 | Disk used / total storage, disk firmware revision (*Performance*) | ✔ | ✔ | — |
 | Memory speed (*Performance → Memory*, *System Info*) | ✔ | Only where normal users may read the DMI table (most systems: root only) | — |
@@ -470,8 +475,9 @@ command also expects the fork's GitHub Pages site with `install.sh`).
   owners, protected folders, on Linux the Intel graphics usage of other users' programs) need root or, on macOS, *Full Disk Access*; TMOP says so where it
   matters. After updating TMOP on macOS, remove it from *Full Disk Access* and add it again:
   macOS ties the permission to the exact build, so the switch can stay on but no longer apply.
-- TMOP is an independent project. It is inspired by *Task Manager TMOG* but is not connected to
-  TMOG or its makers.
+- This repository is **PT123123's fork of TMOP**: downloads, updates and release notes come from
+  this repository, not the original project. It is inspired by *Task Manager TMOG* but is not
+  connected to TMOG or its makers.
 - Free and open source under the [GPL-3.0](LICENSE) license. To build it yourself, install
   [Rust](https://rustup.rs) and run `cargo build --release`.
 - If TMOP is useful to you, a [star on GitHub](https://github.com/PT123123/tmop) helps others find it.

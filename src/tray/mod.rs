@@ -55,6 +55,9 @@ pub enum Event {
     Exit,
     /// The global shortcut was pressed.
     Shortcut,
+    /// A registered global hotkey with this id was pressed. The UI decides whether it is the
+    /// tray shortcut or the diagnostics mark key.
+    Hotkey(u32),
     /// TMOP was started again while running.
     SecondStart,
 }
@@ -134,6 +137,8 @@ impl Visibility {
                 Action::Hide
             }
             Event::IconDoubleClick | Event::Open | Event::Shortcut | Event::SecondStart => self.show(),
+            // A mark hotkey is routed by the UI; it must not bring the window forward.
+            Event::Hotkey(_) => Action::Nothing,
             Event::Exit => {
                 self.exiting = true;
                 self.hidden = false;
@@ -277,6 +282,12 @@ mod stub {
         }
         pub fn set_shortcut(&mut self, _shortcut: Option<&Shortcut>) -> Result<(), String> {
             Err("not available on this system".into())
+        }
+        pub fn set_mark_shortcut(&mut self, _shortcut: Option<&Shortcut>) -> Result<(), String> {
+            Err("not available on this system".into())
+        }
+        pub fn mark_id(&self) -> Option<u32> {
+            None
         }
         pub fn events(&self) -> Vec<Event> {
             Vec::new()

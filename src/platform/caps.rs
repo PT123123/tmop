@@ -66,6 +66,8 @@ pub struct Caps {
     pub screensaver: bool,
     /// Temperatures.
     pub thermal: bool,
+    /// The Diagnostics page: the fast PDH sampler and its mark hotkey (Windows only).
+    pub diagnostics: bool,
     /// The opt-in CPU temperature through the PawnIO driver (its Settings switch).
     pub pawnio: bool,
     /// Clock speeds (none on Apple Silicon).
@@ -101,6 +103,7 @@ impl Caps {
         elevate_relaunch: true,
         screensaver: true,
         thermal: true,
+        diagnostics: true,
         // The modules refuse every other architecture.
         pawnio: cfg!(target_arch = "x86_64"),
         clocks: true,
@@ -124,6 +127,7 @@ impl Caps {
         elevate_relaunch: false,
         screensaver: false,
         thermal: true,
+        diagnostics: false,
         pawnio: false,
         clocks: true,
         gpu_engines: true,
@@ -146,6 +150,7 @@ impl Caps {
         elevate_relaunch: false,
         screensaver: false,
         thermal: false,
+        diagnostics: false,
         pawnio: false,
         // Apple Silicon reports no clock speeds.
         clocks: cfg!(target_arch = "x86_64"),
@@ -170,6 +175,7 @@ impl Caps {
         elevate_relaunch: false,
         screensaver: false,
         thermal: false,
+        diagnostics: false,
         pawnio: false,
         clocks: false,
         gpu_engines: false,

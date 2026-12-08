@@ -42,6 +42,7 @@ pub struct Settings {
     pub popout: Popout,
     pub docker: Docker,
     pub alerts: Alerts,
+    pub diagnostics: Diagnostics,
     pub tray: Tray,
     /// Set when the file is from a newer TMOP, or is an old one that couldn't be backed up:
     /// [`Settings::save`] refuses to overwrite it.
@@ -111,6 +112,9 @@ pub struct Window {
     /// The same for the other tables, keyed by table id (`apps-table`, `docker-containers`, ...);
     /// there the column ids are the column titles.
     pub table_column_order: BTreeMap<String, Vec<String>>,
+    /// Which numbers the Summary's top consumers show, by id (`cpu`, `memory`, `workingSet`, ...);
+    /// empty means the default set (CPU, private memory, working set, disk, GPU).
+    pub summary_consumer_columns: Vec<String>,
     pub performance_cpus_expanded: bool,
     /// Show each GPU on its own instead of the grouped view.
     pub gpus_separated: bool,
@@ -300,6 +304,28 @@ impl Default for Alerts {
     }
 }
 
+/// The Diagnostics page: the fast sampler and its hotkey (see [`crate::metrics::diag`] and
+/// `src/ui/diagnostics.rs`). Everything is off until the page is opened; `keep_sampling` lets a
+/// run go on after it is left, which is what a week-long hunt for a stutter needs.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Diagnostics {
+    /// Milliseconds between samples (100, 200 or 250).
+    pub sample_interval_ms: u32,
+    /// Keep the sampler (and the hotkey) running after the page is left.
+    pub keep_sampling: bool,
+    /// Register the mark hotkey while the sampler runs.
+    pub hotkey_enabled: bool,
+    /// The combination, `Ctrl+Alt+M` (see [`crate::tray::Shortcut`]).
+    pub hotkey: String,
+}
+
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Self { sample_interval_ms: 200, keep_sampling: false, hotkey_enabled: true, hotkey: "Ctrl+Alt+M".into() }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -311,6 +337,7 @@ impl Default for Settings {
             popout: Popout::default(),
             docker: Docker::default(),
             alerts: Alerts::default(),
+            diagnostics: Diagnostics::default(),
             tray: Tray::default(),
             read_only: false,
         }
@@ -355,6 +382,7 @@ impl Default for Window {
             process_table_column_widths: BTreeMap::new(),
             process_table_column_order: Vec::new(),
             table_column_order: BTreeMap::new(),
+            summary_consumer_columns: Vec::new(),
             performance_cpus_expanded: true,
             gpus_separated: false,
             maximized: false,
@@ -797,7 +825,7 @@ mod tests {
         // Unimplemented TMOG keys are gone from the written file.
         let out: Map<String, Value> = serde_json::from_str(&s.to_json()).unwrap();
         let keys: Vec<&str> = out.keys().map(String::as_str).collect();
-        assert_eq!(keys, ["version", "general", "window", "appearance", "graphs", "popout", "docker", "alerts", "tray"]);
+        assert_eq!(keys, ["version", "general", "window", "appearance", "graphs", "popout", "docker", "alerts", "diagnostics", "tray"]);
         assert!(!s.to_json().contains("diskLights"));
     }
 
@@ -846,6 +874,25 @@ mod tests {
         assert_eq!(w.process_table_column_order, ["name", "memory", "cpu"]);
         assert_eq!(w.table_column_order["apps-table"], ["Name", "Size"]);
         assert!(Settings::from_json(r#"{"version":1,"window":{"tableColumnOrder":{"apps-table":"Name"}}}"#).is_err());
+    }
+
+    /// The Diagnostics page settings are new: older files load with the sampler off, and the
+    /// hotkey and interval round-trip.
+    #[test]
+    fn diagnostics_are_optional() {
+        let old = parse(r#"{"version":1,"window":{"alwaysOnTop":true}}"#);
+        assert!(matches!(old.outcome, LoadOutcome::Loaded) && old.unknown_keys.is_empty());
+        let d = &old.settings.diagnostics;
+        assert_eq!((d.sample_interval_ms, d.keep_sampling, d.hotkey_enabled, d.hotkey.as_str()), (200, false, true, "Ctrl+Alt+M"));
+        let mut s = Settings::default();
+        s.diagnostics.sample_interval_ms = 100;
+        s.diagnostics.keep_sampling = true;
+        s.diagnostics.hotkey_enabled = false;
+        s.diagnostics.hotkey = "Ctrl+Alt+Shift+F9".into();
+        let load = parse(&s.to_json());
+        assert!(load.unknown_keys.is_empty(), "{:?}", load.unknown_keys);
+        assert_eq!(load.settings.diagnostics, s.diagnostics);
+        assert!(Settings::from_json(r#"{"version":1,"diagnostics":{"sampleIntervalMs":"fast"}}"#).is_err());
     }
 
     /// `window.maximized` is new: files without it load as not maximized, and it round-trips.

@@ -5,7 +5,7 @@
 use super::hardware::Iso;
 use super::theme::{self, lighten, mix, with_alpha, Palette};
 use crate::metrics::{Clock, Series};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, TextureId, Ui, Vec2};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Mesh, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2};
 use eframe::egui::epaint::CornerRadiusF32;
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -1686,11 +1686,11 @@ pub fn status_text(p: &egui::Painter, pos: Pos2, text: &str, color: Color32, kin
 
 /// Rounded square standing in for an app icon: the shell icon `icon` when there is a texture,
 /// else a gradient with the app's first letter.
-pub fn icon_box(p: &egui::Painter, rect: Rect, pal: &Palette, icon: Option<TextureId>, letter: char) {
+pub fn icon_box(p: &egui::Painter, rect: Rect, pal: &Palette, icon: Option<super::icons::IconSprite>, letter: char) {
     let radius = (rect.height() * 0.22).clamp(3.0, 10.0);
     if let Some(tex) = icon {
         p.rect_filled(rect, radius, pal.raise(0.05));
-        p.image(tex, rect.shrink(rect.height() * 0.14), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        p.image(tex.id, rect.shrink(rect.height() * 0.14), tex.uv, Color32::WHITE);
         return;
     }
     let (a, b, ink) = if pal.dark {

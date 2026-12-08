@@ -186,6 +186,20 @@ impl TrayUi {
         }
     }
 
+    /// Registers the Diagnostics page's mark hotkey (`None`: unregisters). Only the primary
+    /// copy can do this; it reports why when it cannot.
+    pub fn register_mark(&mut self, shortcut: Option<&Shortcut>) -> Result<(), String> {
+        let Some(t) = &mut self.tray else {
+            return Err("Another TMOP owns the global shortcuts in this session.".into());
+        };
+        t.set_mark_shortcut(shortcut)
+    }
+
+    /// The id Windows reports for the mark hotkey, for [`Event::Hotkey`].
+    pub fn mark_id(&self) -> Option<u32> {
+        self.tray.as_ref().and_then(|t| t.mark_id())
+    }
+
     /// Stops a capture that is no longer on screen, giving the old shortcut back.
     pub fn end_capture(&mut self, s: &settings::Tray) {
         if self.capturing {
@@ -244,6 +258,24 @@ impl App {
                 events.push(Event::Minimized);
             }
             self.tray_ui.was_minimized = minimized;
+        }
+        // A hotkey event names the combination that fired. The diagnostics mark key is kept
+        // apart: it must not bring the window forward as the tray shortcut does.
+        let mark_id = self.tray_ui.mark_id();
+        let mut marked = false;
+        events.retain_mut(|e| match e {
+            Event::Hotkey(id) if Some(*id) == mark_id => {
+                marked = true;
+                false
+            }
+            Event::Hotkey(_) => {
+                *e = Event::Shortcut;
+                true
+            }
+            _ => true,
+        });
+        if marked {
+            self.diag_mark();
         }
         let keep = self.tray_ui.keeps_running(&self.settings.tray);
         for e in events {

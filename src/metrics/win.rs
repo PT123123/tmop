@@ -3,6 +3,7 @@
 use super::clock::{clock_base, clock_mhz, perf_mhz};
 use super::common::{cpu_brand, deci_celsius, descriptor_text, disk_deltas, disk_firmware, disk_model, fold_adapters, fold_gpu, gpu_sources, gpu_thermal, merge_sensors, offer_hwinfo_temps, parse_luid, wddm_poll, group_disks, TempPoll, net_delta, pdh_disks, tick_delta_pct, volumes_storage, windows_drive, DiskCounters, DiskUse, EngineUse, GpuMemory, KnownAdapter, NetMark, Storage, Ticks};
 use super::nvml::Nvml;
+use super::pdh::Pdh;
 use super::*;
 use crate::process::{Enumerator, ProcessRow};
 use std::collections::{HashMap, HashSet};
@@ -10,18 +11,10 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
-use windows::Win32::System::Performance::{
-    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
-    PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_HCOUNTER, PDH_HQUERY,
-};
-
-/// PDH_FMT_DOUBLE | PDH_FMT_NOCAP100
-const FMT: PDH_FMT = PDH_FMT(0x0000_0200 | 0x0000_8000);
 use windows::Win32::System::Power::{CallNtPowerInformation, ProcessorInformation};
 use windows::Win32::System::SystemInformation::{GetSystemInfo, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_INFO};
 use windows::Win32::System::Threading::GetSystemTimes;
 
-const PDH_MORE_DATA: u32 = 0x8000_07D2;
 const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
 
 fn wide(s: &str) -> Vec<u16> {
@@ -77,84 +70,6 @@ pub fn query_processor_performance(size: usize) -> Result<Vec<u8>, String> {
         return Ok(buf);
     }
     Err("SystemProcessorPerformanceInformation kept growing".into())
-}
-
-/// A PDH query with named counters.
-struct Pdh {
-    query: PDH_HQUERY,
-    counters: HashMap<&'static str, PDH_HCOUNTER>,
-}
-
-impl Pdh {
-    fn new(paths: &[(&'static str, &str)]) -> Option<Self> {
-        let mut query = PDH_HQUERY::default();
-        if unsafe { PdhOpenQueryW(PCWSTR::null(), 0, &mut query) } != 0 {
-            return None;
-        }
-        let mut counters = HashMap::new();
-        for (key, path) in paths {
-            let w = wide(path);
-            let mut c = PDH_HCOUNTER::default();
-            if unsafe { PdhAddEnglishCounterW(query, PCWSTR(w.as_ptr()), 0, &mut c) } == 0 {
-                counters.insert(*key, c);
-            }
-        }
-        unsafe {
-            PdhCollectQueryData(query);
-        }
-        Some(Self { query, counters })
-    }
-
-    fn collect(&self) {
-        unsafe {
-            PdhCollectQueryData(self.query);
-        }
-    }
-
-    fn value(&self, key: &str) -> Option<f64> {
-        let c = *self.counters.get(key)?;
-        let mut v = PDH_FMT_COUNTERVALUE::default();
-        let st = unsafe { PdhGetFormattedCounterValue(c, FMT, None, &mut v) };
-        if st != 0 || v.CStatus > 1 {
-            return None;
-        }
-        Some(unsafe { v.Anonymous.doubleValue })
-    }
-
-    fn array(&self, key: &str) -> Vec<(String, f64)> {
-        let Some(&c) = self.counters.get(key) else { return Vec::new() };
-        let mut size = 0u32;
-        let mut count = 0u32;
-        let st = unsafe { PdhGetFormattedCounterArrayW(c, FMT, &mut size, &mut count, None) };
-        if st != PDH_MORE_DATA || size == 0 {
-            return Vec::new();
-        }
-        // u64 backing keeps the item structs aligned.
-        let mut buf = vec![0u64; (size as usize).div_ceil(8) + 1];
-        let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-        let st = unsafe { PdhGetFormattedCounterArrayW(c, FMT, &mut size, &mut count, Some(items)) };
-        if st != 0 {
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(count as usize);
-        for i in 0..count as usize {
-            let it = unsafe { &*items.add(i) };
-            if it.FmtValue.CStatus > 1 {
-                continue;
-            }
-            let name = unsafe { it.szName.to_string() }.unwrap_or_default();
-            out.push((name, unsafe { it.FmtValue.Anonymous.doubleValue }));
-        }
-        out
-    }
-}
-
-impl Drop for Pdh {
-    fn drop(&mut self) {
-        unsafe {
-            PdhCloseQuery(self.query);
-        }
-    }
 }
 
 #[repr(C)]
@@ -568,7 +483,7 @@ impl Collector {
         let mut mem = GpuMemory { adapter_dedicated: adapter_memory(gpu_mem), adapter_shared: gpu_shared.map(|s| adapter_memory(&s)), ..Default::default() };
         if let Some(Some(pdh)) = &self.gpu_detail_pdh {
             pdh.collect();
-            if pdh.counters.contains_key("process_dedicated") {
+            if pdh.has("process_dedicated") {
                 mem.process = Some(process_memory(&pdh.array("process_dedicated"), &pdh.array("process_shared")));
             }
         }
@@ -661,7 +576,7 @@ impl Collector {
             }
             let gpu_mem = pdh.array("gpu_mem");
             snap.gpu.dedicated_used = gpu_mem.iter().map(|(_, v)| *v as u64).sum();
-            let gpu_shared = pdh.counters.contains_key("gpu_shared").then(|| pdh.array("gpu_shared"));
+            let gpu_shared = pdh.has("gpu_shared").then(|| pdh.array("gpu_shared"));
             gpu_counters = Some((engines, gpu_mem, gpu_shared));
             // Thermal (Kelvin -> Celsius); zones read 0 when the sensor is not implemented.
             snap.thermal.zones = pdh

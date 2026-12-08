@@ -161,12 +161,13 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Skin error: {}: {}", "皮肤错误：{}：{}"),
     ("Palette error: {}: {}", "调色板错误：{}：{}"),
     // About.
+    ("{}'s TMOP fork · updates, downloads and release notes come from this repository, not the original project", "{} 的 TMOP 分支 · 更新、下载与发行说明都来自本仓库，而不是原项目"),
     ("Free and open source · GPL-3.0 · sends no data · fonts: Inter, JetBrains Mono, Michroma (SIL OFL)", "免费开源 · GPL-3.0 · 不发送任何数据 · 字体：Inter、JetBrains Mono、Michroma（SIL OFL）"),
-    ("PawnIO modules: LGPL-2.1-or-later, licence and source in assets/pawnio at github.com/PT123123/tmop", "PawnIO 模块：LGPL-2.1-or-later，许可与源码见 github.com/PT123123/tmop 的 assets/pawnio"),
-    ("Project on GitHub", "GitHub 项目"),
+    ("PawnIO modules: LGPL-2.1-or-later, licence and source in assets/pawnio at github.com/{}", "PawnIO 模块：LGPL-2.1-or-later，许可与源码见 github.com/{} 的 assets/pawnio"),
+    ("This fork on GitHub", "本分支的 GitHub 项目"),
     ("Report a problem", "报告问题"),
     ("Release notes", "发行说明"),
-    ("Star TMOP on GitHub", "在 GitHub 上给 TMOP 加星"),
+    ("Star this fork", "在 GitHub 上给本分支加星"),
     // Palette and display-font dialogs and their messages.
     ("Export", "导出"),
     ("Import", "导入"),

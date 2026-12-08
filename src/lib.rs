@@ -30,6 +30,13 @@ pub mod update;
 pub const APP_NAME: &str = "TMOP";
 /// Full product name.
 pub const APP_LONG_NAME: &str = "Task Manager OverPowered";
+/// The version of this build, as the window title and About show it.
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The owner of this build's update channel, from [`crate::engine::RELEASE_REPO`] (`PT123123`).
+pub fn fork_owner() -> &'static str {
+    crate::engine::RELEASE_REPO.split_once('/').map_or(crate::engine::RELEASE_REPO, |(owner, _)| owner)
+}
 /// Folder for settings, skins and recordings: under `%LOCALAPPDATA%` on Windows and
 /// `~/Library/Application Support` on macOS (Linux uses the lower-case XDG `tmop`, see [`platform`]).
 pub const APP_DIR: &str = "TMOP";

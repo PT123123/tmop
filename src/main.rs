@@ -453,7 +453,7 @@ fn main() -> eframe::Result<()> {
     }
     let maximized = args.iter().any(|a| a == "--maximized") || (!popout_only && size.is_none() && settings.window.maximized);
     let mut viewport = eframe::egui::ViewportBuilder::default()
-        .with_title(format!("{} \u{2013} {}", tmop::APP_NAME, tmop::APP_LONG_NAME))
+        .with_title(format!("{} {} \u{2014} {} ({} fork)", tmop::APP_NAME, tmop::APP_VERSION, tmop::APP_LONG_NAME, tmop::fork_owner()))
         .with_app_id(tmop::APP_ID)
         .with_inner_size(size.unwrap_or([1320.0, 860.0]))
         // The main window opens as it was closed, unless a size is asked for; the pop-out alone
@@ -489,7 +489,7 @@ fn main() -> eframe::Result<()> {
         let popout_size = tmop::ui::popout::desired_size(&skin);
         popout_width = popout_size.x;
         viewport = viewport
-            .with_title(format!("TMOP \u{2014} {}", skin.name))
+            .with_title(format!("{} {} \u{2014} {} ({} fork)", tmop::APP_NAME, tmop::APP_VERSION, skin.name, tmop::fork_owner()))
             .with_inner_size(popout_size)
             .with_decorations(false)
             .with_resizable(false)

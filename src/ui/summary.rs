@@ -25,16 +25,101 @@ const GAP_X: f32 = 14.0;
 const DISMISS: Duration = Duration::from_secs(30 * 60);
 const RESOURCE_CARD_H: f32 = 163.0;
 const CONSUMER_ROW_H: f32 = 44.0;
-const EVENT_H: f32 = 46.0;
+/// One event row of the compact timeline tile.
+const EVENT_H: f32 = 32.0;
 
-/// Which number the top consumers are ranked by.
+/// The numbers the top consumers can show, and be ranked by. They reuse the process table's
+/// column ids and titles, so "Memory" reads as private memory here too.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum ConsumerSort {
+enum ConsumerCol {
     #[default]
     Cpu,
     Memory,
+    WorkingSet,
     Disk,
     Gpu,
+    SharedMemory,
+    Commit,
+    Peak,
+}
+
+impl ConsumerCol {
+    /// The order of the picker; the default set comes first.
+    const ALL: [ConsumerCol; 8] = [
+        ConsumerCol::Cpu,
+        ConsumerCol::Memory,
+        ConsumerCol::WorkingSet,
+        ConsumerCol::Disk,
+        ConsumerCol::Gpu,
+        ConsumerCol::SharedMemory,
+        ConsumerCol::Commit,
+        ConsumerCol::Peak,
+    ];
+    const DEFAULT: [ConsumerCol; 5] = [ConsumerCol::Cpu, ConsumerCol::Memory, ConsumerCol::WorkingSet, ConsumerCol::Disk, ConsumerCol::Gpu];
+
+    fn id(self) -> &'static str {
+        match self {
+            ConsumerCol::Cpu => Column::Cpu.id(),
+            ConsumerCol::Memory => Column::Memory.id(),
+            ConsumerCol::WorkingSet => Column::WorkingSet.id(),
+            ConsumerCol::Disk => Column::Disk.id(),
+            ConsumerCol::Gpu => Column::Gpu.id(),
+            ConsumerCol::SharedMemory => Column::SharedMemory.id(),
+            ConsumerCol::Commit => Column::Commit.id(),
+            ConsumerCol::Peak => Column::PeakMemory.id(),
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            ConsumerCol::Cpu => Column::Cpu.title(),
+            ConsumerCol::Memory => Column::Memory.title(),
+            ConsumerCol::WorkingSet => Column::WorkingSet.title(),
+            ConsumerCol::Disk => Column::Disk.title(),
+            ConsumerCol::Gpu => Column::Gpu.title(),
+            ConsumerCol::SharedMemory => Column::SharedMemory.title(),
+            ConsumerCol::Commit => Column::Commit.title(),
+            ConsumerCol::Peak => Column::PeakMemory.title(),
+        }
+    }
+
+    fn width(self) -> f32 {
+        match self {
+            ConsumerCol::Cpu => 140.0,
+            ConsumerCol::Memory | ConsumerCol::WorkingSet | ConsumerCol::SharedMemory | ConsumerCol::Commit | ConsumerCol::Peak => 112.0,
+            ConsumerCol::Disk => 92.0,
+            ConsumerCol::Gpu => 64.0,
+        }
+    }
+
+    /// What the column shows of `g`: the text and whether it is a dash (nothing to show).
+    fn text(self, g: &AppGroup) -> (String, bool) {
+        match self {
+            ConsumerCol::Cpu => (health::cpu_text(g.cpu), false),
+            ConsumerCol::Memory => (format_bytes(g.memory as f64), false),
+            ConsumerCol::WorkingSet => (format_bytes(g.working_set as f64), false),
+            ConsumerCol::SharedMemory => (format_bytes(g.working_set.saturating_sub(g.memory) as f64), false),
+            ConsumerCol::Commit => (format_bytes(g.commit as f64), false),
+            ConsumerCol::Peak => (format_bytes(g.peak as f64), false),
+            ConsumerCol::Disk if g.io_bps >= 1.0 => (format_rate(g.io_bps), false),
+            ConsumerCol::Gpu if g.gpu >= 0.05 => (format!("{:.0}%", g.gpu), false),
+            _ => ("\u{2014}".to_string(), true),
+        }
+    }
+
+    /// The number this column ranks by.
+    fn value(self, g: &AppGroup) -> f64 {
+        match self {
+            ConsumerCol::Cpu => g.cpu as f64,
+            ConsumerCol::Memory => g.memory as f64,
+            ConsumerCol::WorkingSet => g.working_set as f64,
+            ConsumerCol::SharedMemory => g.working_set.saturating_sub(g.memory) as f64,
+            ConsumerCol::Commit => g.commit as f64,
+            ConsumerCol::Peak => g.peak as f64,
+            ConsumerCol::Disk => g.io_bps,
+            ConsumerCol::Gpu => g.gpu as f64,
+        }
+    }
 }
 
 /// State of the Summary page.
@@ -53,7 +138,7 @@ pub struct SummaryState {
     pub(super) steady: health::Steady,
     /// The metric the top consumers are ranked by (a clicked column header), and whether the
     /// smallest comes first. CPU with the largest first is the calm order of [`health::Steady`].
-    consumer_sort: ConsumerSort,
+    consumer_sort: ConsumerCol,
     consumer_asc: bool,
     /// Only apps whose name (or image) contains this text are listed.
     consumer_filter: String,
@@ -295,7 +380,8 @@ impl App {
 
     // ------------------------------------------------------------------ resource cards
 
-    /// One card per resource; a click opens its Performance page. Returns the height.
+    /// One card per resource, with the compact timeline as the last tile; a click on a resource
+    /// card opens its Performance page. Returns the height.
     #[allow(clippy::too_many_arguments)]
     fn resource_cards(&self, ui: &mut egui::Ui, fd: &FrameData<'_>, x: f32, y: f32, w: f32, v: &Verdict, go: &mut Option<Go>) -> f32 {
         let pal = fd.pal;
@@ -375,6 +461,7 @@ impl App {
                 })
                 .collect()
         } else {
+            let rates = crate::i18n::tf("R {} \u{b7} W {}", &[&format_rate(s.disk.read_bps), &format_rate(s.disk.write_bps)]);
             vec![Res {
                 label: "Disk".into(),
                 device: Device::Disk,
@@ -383,7 +470,11 @@ impl App {
                 value: disk_value,
                 hardware: Hardware::Disk,
                 lines: vec![(&fd.hist.disk, lc(fd.metric("disk"), v.levels[2]), (0.0, 100.0))],
-                footer: crate::i18n::tf("R {} \u{b7} W {}", &[&format_rate(s.disk.read_bps), &format_rate(s.disk.write_bps)]),
+                // Free space has a line of its own; the rates go under it (see the card loop).
+                footer: match s.disk.space {
+                    Some(space) => disk_drives::free_text(space),
+                    None => rates,
+                },
                 one: None,
             }]
         };
@@ -424,13 +515,29 @@ impl App {
         ];
         // Between Memory and Network, where the Disk and GPU cards have always been.
         cards.splice(2..2, disk_cards.into_iter().chain(gpu_cards));
-        let cols = (((w + GAP_X) / (200.0 + GAP_X)).floor() as usize).clamp(1, cards.len());
+        // The timeline is the last tile of this row: short, narrow and out of the bottom row,
+        // which the top consumers then have to themselves. 180 px keeps six tiles in one row at
+        // the default window width.
+        let cells = cards.len() + 1;
+        let cols = (((w + GAP_X) / (180.0 + GAP_X)).floor() as usize).clamp(1, cells);
         let cw = (w - GAP_X * (cols - 1) as f32) / cols as f32;
-        let rows = cards.len().div_ceil(cols);
+        let rows = cells.div_ceil(cols);
         for (i, c) in cards.iter().enumerate() {
             let (col, row) = (i % cols, i / cols);
             let r = Rect::from_min_size(pos2(x + col as f32 * (cw + GAP_X), y + row as f32 * (RESOURCE_CARD_H + GAP_X)), vec2(cw, RESOURCE_CARD_H));
-            let resp = ui.interact(r, ui.scope_id().with(("res", &c.label)), Sense::click());
+            let mut resp = ui.interact(r, ui.scope_id().with(("res", &c.label)), Sense::click());
+            // The disk card leads with the room left; its hover shows used / total too.
+            let disk_space = if c.device == Device::Disk {
+                match &c.one {
+                    Some(id) => s.disk.drives.iter().find(|d| &d.id == id).and_then(|d| d.space),
+                    None => s.disk.space,
+                }
+            } else {
+                None
+            };
+            if let Some(space) = disk_space {
+                resp = resp.on_hover_text(format!("{} \u{b7} {}", disk_drives::space_text(space), disk_drives::free_text(space)));
+            }
             if c.device == Device::Gpu {
                 kit::context_menu(&resp, |ui| {
                     if let Some(m) = gpu_menu(ui, fd, self.perf.gpu_activity) {
@@ -468,7 +575,19 @@ impl App {
             } else {
                 widgets::sparkline_timed(&p, spark, &c.lines, 0.12, false, fd.hist.sample_clock());
             }
-            widgets::text_fit(&p, pos2(r.left() + 20.0, spark.bottom() + 10.0), Align2::LEFT_TOP, &c.footer, theme::mono(12.0), pal.text_faint, r.width() - 40.0);
+            // A disk with a known free space gets two lines: the room left, then its rates.
+            let footer_y = if disk_space.is_some() { spark.bottom() + 5.0 } else { spark.bottom() + 10.0 };
+            widgets::text_fit(&p, pos2(r.left() + 20.0, footer_y), Align2::LEFT_TOP, &c.footer, theme::mono(12.0), pal.text_faint, r.width() - 40.0);
+            if disk_space.is_some() {
+                let rates = match &c.one {
+                    Some(id) => s.disk.drives.iter().find(|d| &d.id == id).map(|d| (d.read_bps, d.write_bps)),
+                    None => Some((s.disk.read_bps, s.disk.write_bps)),
+                };
+                if let Some((read, write)) = rates {
+                    let rates = crate::i18n::tf("R {} \u{b7} W {}", &[&format_rate(read), &format_rate(write)]);
+                    widgets::text_fit(&p, pos2(r.left() + 20.0, footer_y + 14.0), Align2::LEFT_TOP, &rates, theme::mono(10.0), pal.text_faint, r.width() - 40.0);
+                }
+            }
             if resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                 *go = Some(match &c.one {
                     Some(id) if c.device == Device::Disk => Go::Disk(id.clone()),
@@ -477,6 +596,11 @@ impl App {
                 });
             }
         }
+        // The compact timeline in the last cell: three events are what a 163 px tile holds.
+        let events: Vec<_> = self.recorder.events.iter().rev().take(3).cloned().collect();
+        let (col, row) = (cards.len() % cols, cards.len() / cols);
+        let r = Rect::from_min_size(pos2(x + col as f32 * (cw + GAP_X), y + row as f32 * (RESOURCE_CARD_H + GAP_X)), vec2(cw, RESOURCE_CARD_H));
+        self.timeline(ui, fd, r, &events);
         rows as f32 * RESOURCE_CARD_H + (rows - 1) as f32 * GAP_X
     }
 
@@ -513,29 +637,46 @@ impl App {
 
     // ------------------------------------------------------------------ top consumers and timeline
 
-    /// Top consumers and the timeline, side by side when there is room. Returns the height.
+    /// Top consumers across the whole row; the timeline sits with the resource cards above.
+    /// Returns the height.
     #[allow(clippy::too_many_arguments)]
     fn consumers_row(&mut self, ui: &mut egui::Ui, fd: &FrameData<'_>, x: f32, y: f32, w: f32, groups: &[AppGroup], n_rows: usize, go: &mut Option<Go>) -> f32 {
+        // A sort column the picker no longer shows gives way to the first one it does.
+        let columns = self.consumer_columns();
+        if !columns.contains(&self.summary.consumer_sort) {
+            self.summary.consumer_sort = columns.first().copied().unwrap_or_default();
+        }
         let mut order = consumer_order(groups, &self.summary.consumer_filter, self.summary.consumer_sort, self.summary.consumer_asc);
         order.truncate(n_rows);
-        let wide = w >= 760.0;
-        let (lw, rw) = if wide { ((w - GAP_X) * 0.65, (w - GAP_X) * 0.35) } else { (w, w) };
         // The card keeps its height while a filter narrows the list.
         let slots = groups.len().min(n_rows).max(1);
         let top_h = 40.0 + 32.0 + slots as f32 * CONSUMER_ROW_H + 18.0;
-        let events: Vec<_> = self.recorder.events.iter().rev().take(n_rows).cloned().collect();
-        let fit = (((if wide { top_h } else { 40.0 + n_rows as f32 * EVENT_H + 18.0 }) - 58.0) / EVENT_H).floor().max(1.0) as usize;
-        let shown = events.len().min(fit);
-        let tl_h = if wide { top_h } else { 40.0 + shown.max(1) as f32 * EVENT_H + 18.0 };
-        let top = Rect::from_min_size(pos2(x, y), vec2(lw, top_h));
+        let top = Rect::from_min_size(pos2(x, y), vec2(w, top_h));
         self.top_consumers(ui, fd, top, &order, go);
-        let tl = if wide { Rect::from_min_size(pos2(x + lw + GAP_X, y), vec2(rw, tl_h)) } else { Rect::from_min_size(pos2(x, y + top_h + GAP_X), vec2(rw, tl_h)) };
-        self.timeline(ui, fd, tl, &events[..shown]);
-        if wide {
-            top_h
-        } else {
-            top_h + GAP_X + tl_h
+        top_h
+    }
+
+    /// The top consumers' columns: the saved set (in picker order), or the default set when
+    /// nothing was chosen yet.
+    fn consumer_columns(&self) -> Vec<ConsumerCol> {
+        consumer_columns_from(&self.settings.window.summary_consumer_columns)
+    }
+
+    /// Shows or hides a top-consumer column. The set stays in picker order, and at least CPU
+    /// remains: empty would read as "the default set" again.
+    fn set_consumer_column(&mut self, col: ConsumerCol, on: bool) {
+        let mut selected = self.consumer_columns();
+        selected.retain(|c| *c != col);
+        if on {
+            selected.push(col);
         }
+        let selected: Vec<ConsumerCol> = ConsumerCol::ALL.into_iter().filter(|c| selected.contains(c)).collect();
+        let selected = if selected.is_empty() { vec![ConsumerCol::Cpu] } else { selected };
+        self.settings.window.summary_consumer_columns = selected.iter().map(|c| c.id().to_string()).collect();
+        if !selected.contains(&self.summary.consumer_sort) {
+            self.summary.consumer_sort = selected.first().copied().unwrap_or(ConsumerCol::Cpu);
+        }
+        self.settings_dirty = true;
     }
 
     fn top_consumers(&mut self, ui: &mut egui::Ui, fd: &FrameData<'_>, rect: Rect, order: &[&AppGroup], go: &mut Option<Go>) {
@@ -546,8 +687,27 @@ impl App {
         // "All processes" link at the right of the heading.
         let link_text = crate::i18n::t("All processes \u{2192}");
         let link = p.ttext(pos2(rect.right() - 22.0, rect.top() + 15.0), Align2::RIGHT_TOP, link_text, theme::ui(13.0), st.info);
-        // A name filter next to it, while the heading leaves room.
-        if link.left() - 14.0 - 170.0 >= rect.left() + 160.0 {
+        // The Columns button after the heading, as on the Processes page: the picker below it
+        // chooses which numbers the rows show.
+        let title_w = kit::section_title_width(&p, crate::i18n::t("Top consumers"));
+        let columns_btn = Rect::from_min_size(pos2(rect.left() + 22.0 + title_w + 12.0, rect.top() + 7.0), vec2(88.0, 28.0));
+        let columns_resp = kit::row_ui(ui, columns_btn, |ui| Button::ghost("Columns").icon(Icon::ChevronDown).size(ButtonSize::Compact).show(ui, &pal));
+        let columns_id = ui.make_persistent_id("summary-consumer-columns");
+        if columns_resp.clicked() {
+            egui::Popup::toggle_id(ui.ctx(), columns_id);
+        }
+        let selected = self.consumer_columns();
+        kit::popup_below_widget(ui, columns_id, &columns_resp, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+            ui.set_min_width(190.0);
+            for col in ConsumerCol::ALL {
+                let mut on = selected.contains(&col);
+                if ui.checkbox(&mut on, theme::button_text(crate::i18n::t(col.title()))).changed() {
+                    self.set_consumer_column(col, on);
+                }
+            }
+        });
+        // A name filter next to the link, while the heading leaves room.
+        if link.left() - 14.0 - 170.0 >= columns_btn.right() + 12.0 {
             let field = Rect::from_min_size(pos2(link.left() - 14.0 - 170.0, rect.top() + 2.0), vec2(170.0, 36.0));
             kit::row_ui(ui, field, |ui| {
                 widgets::search_box(ui, &mut self.summary.consumer_filter, crate::i18n::t("Filter apps"), 170.0, &pal);
@@ -560,46 +720,41 @@ impl App {
         if lr.clicked() {
             *go = Some(Go::Processes);
         }
-        // Columns from the right: GPU, Disk, Memory, CPU; the narrow card drops the first two.
-        let mut cols: Vec<(&str, f32)> = vec![("CPU", 150.0), ("Memory", 92.0)];
-        if c.width() >= 520.0 {
-            cols.push(("Disk", 92.0));
-            cols.push(("GPU", 64.0));
+        // The chosen columns from the right. The narrow card keeps the app name at 120 px and
+        // drops the trailing columns until the rest fits.
+        let mut cols = self.consumer_columns();
+        let max_table = (c.width() - 120.0).max(0.0);
+        while cols.len() > 1 && cols.iter().map(|c| c.width()).sum::<f32>() > max_table {
+            cols.pop();
         }
-        let table_w: f32 = cols.iter().map(|(_, w)| w).sum();
+        let table_w: f32 = cols.iter().map(|c| c.width()).sum();
         let mut edges = Vec::new(); // right edge of each column
         let mut re = c.right();
-        for (_, cw) in cols.iter().rev() {
+        for col in cols.iter().rev() {
             edges.push(re);
-            re -= cw;
+            re -= col.width();
         }
         edges.reverse();
         let app_w = (c.width() - table_w).max(120.0);
         let header = |text: &str| if crate::i18n::is_chinese() { crate::i18n::td(text).into_owned() } else { text.to_uppercase() };
         tracked_header(&p, pos2(c.left(), c.top() + 16.0), &header("APP"), Align2::LEFT_CENTER, &pal);
         // The numeric headings sort the list; the active one shows its direction.
-        for ((title, _), e) in cols.iter().zip(&edges) {
-            let sort = match *title {
-                "CPU" => ConsumerSort::Cpu,
-                "Memory" => ConsumerSort::Memory,
-                "Disk" => ConsumerSort::Disk,
-                _ => ConsumerSort::Gpu,
-            };
-            let active = self.summary.consumer_sort == sort;
+        for (col, e) in cols.iter().zip(&edges) {
+            let active = self.summary.consumer_sort == *col;
             let label = match active {
-                true => format!("{} {}", header(title), if self.summary.consumer_asc { "\u{2191}" } else { "\u{2193}" }),
-                false => header(title),
+                true => format!("{} {}", header(crate::i18n::t(col.title())), if self.summary.consumer_asc { "\u{2191}" } else { "\u{2193}" }),
+                false => header(crate::i18n::t(col.title())),
             };
             let tw = widgets::text_width(&p, &label, theme::ui(11.0));
             let hr = Rect::from_min_size(pos2(e - 12.0 - tw, c.top() + 6.0), vec2(tw + 12.0, 20.0));
-            let resp = ui.interact(hr, ui.scope_id().with(("consumer-sort", title)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let resp = ui.interact(hr, ui.scope_id().with(("consumer-sort", col.id())), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let color = if active || resp.hovered() { pal.text_dim } else { pal.text_faint };
             p.text(pos2(e - 12.0, c.top() + 16.0), Align2::RIGHT_CENTER, label, theme::ui(11.0), color);
             if resp.clicked() {
                 if active {
                     self.summary.consumer_asc = !self.summary.consumer_asc;
                 } else {
-                    self.summary.consumer_sort = sort;
+                    self.summary.consumer_sort = *col;
                     self.summary.consumer_asc = false;
                 }
             }
@@ -613,7 +768,10 @@ impl App {
         for (i, g) in order.iter().enumerate() {
             let ry = c.top() + 32.0 + i as f32 * CONSUMER_ROW_H;
             let row = Rect::from_min_size(pos2(c.left(), ry), vec2(c.width(), CONSUMER_ROW_H));
-            let resp = ui.interact(row, ui.scope_id().with(("consumer", &g.key)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let resp = ui
+                .interact(row, ui.scope_id().with(("consumer", &g.key)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_ui(|ui| consumer_details(ui, g));
             if resp.hovered() {
                 p.rect_filled(row.shrink2(vec2(-8.0, 1.0)), 6.0, pal.raise(0.04));
             }
@@ -629,17 +787,11 @@ impl App {
             let sub_w = widgets::text_width(&p, &sub, theme::ui(12.0));
             let name = widgets::text_fit(&p, pos2(row.left() + 40.0, cy), Align2::LEFT_CENTER, &g.name, theme::semibold(13.0), pal.text, (app_w - 40.0 - sub_w - 20.0).max(40.0));
             p.text(pos2(name.right() + 8.0, cy), Align2::LEFT_CENTER, sub, theme::ui(12.0), pal.text_faint);
-            for (ci, ((title, _), e)) in cols.iter().zip(&edges).enumerate() {
-                let (text, dim) = match *title {
-                    "CPU" => (health::cpu_text(g.cpu), false),
-                    "Memory" => (format_bytes(g.memory as f64), false),
-                    "Disk" if g.io_bps >= 1.0 => (format_rate(g.io_bps), false),
-                    "GPU" if g.gpu >= 0.05 => (format!("{:.0}%", g.gpu), false),
-                    _ => ("\u{2014}".to_string(), true),
-                };
+            for (col, e) in cols.iter().zip(&edges) {
+                let (text, dim) = col.text(g);
                 let color = if dim { pal.text_faint } else { pal.text_table() };
                 let tr = p.text(pos2(e - 12.0, cy), Align2::RIGHT_CENTER, text, theme::mono(12.0), color);
-                if ci == 0 {
+                if *col == ConsumerCol::Cpu {
                     let share = (g.cpu / busy_total.max(g.cpu).max(0.1)).clamp(0.0, 1.0);
                     widgets::bar(&p, Rect::from_min_size(pos2(tr.left() - 10.0 - 60.0, cy - 1.5), vec2(60.0, 3.0)), share, pal.accent);
                 }
@@ -950,25 +1102,56 @@ fn noun(b: Bottleneck) -> &'static str {
     }
 }
 
+/// The detail card a top consumer shows on hover: its resources, with the memory split into
+/// private, shared and commit (the table's "Memory" is only the private part).
+fn consumer_details(ui: &mut egui::Ui, g: &AppGroup) {
+    ui.horizontal(|ui| {
+        ui.strong(&g.name);
+        ui.weak(if g.count == 1 { crate::i18n::t("1 process").to_string() } else { crate::i18n::tf("{} processes", &[&g.count]) });
+    });
+    ui.add_space(4.0);
+    egui::Grid::new(ui.scope_id().with(("consumer-details", &g.key))).num_columns(2).spacing([18.0, 2.0]).show(ui, |ui| {
+        let mut value = |label: &'static str, text: String| {
+            ui.label(crate::i18n::t(label));
+            ui.monospace(text);
+            ui.end_row();
+        };
+        value("CPU", health::cpu_text(g.cpu));
+        value("Private memory", format_bytes(g.memory as f64));
+        value("Working set", format_bytes(g.working_set as f64));
+        value("Shared memory", format_bytes(g.working_set.saturating_sub(g.memory) as f64));
+        value("Commit size", format_bytes(g.commit as f64));
+        value("Peak memory", format_bytes(g.peak as f64));
+        value("Disk", format_rate(g.io_bps));
+        value("GPU", format!("{:.0}%", g.gpu));
+    });
+}
+
+/// The top consumers' columns from the saved ids: picker order, ids this build does not know
+/// left out. Empty (nothing saved, or nothing left after a downgrade) means the default set.
+fn consumer_columns_from(saved: &[String]) -> Vec<ConsumerCol> {
+    let cols: Vec<ConsumerCol> =
+        ConsumerCol::ALL.into_iter().filter(|c| saved.iter().any(|s| s == c.id())).collect();
+    if cols.is_empty() {
+        ConsumerCol::DEFAULT.to_vec()
+    } else {
+        cols
+    }
+}
+
 /// The top consumers: the apps `filter` keeps (name or image, case-insensitive), ranked by
 /// `sort`, largest first unless `asc`. The values are the averaged ones from [`health::Steady`],
 /// so the order only moves when an app clearly changes; the header click asks for the strict
 /// order of that number.
-fn consumer_order<'a>(groups: &'a [AppGroup], filter: &str, sort: ConsumerSort, asc: bool) -> Vec<&'a AppGroup> {
+fn consumer_order<'a>(groups: &'a [AppGroup], filter: &str, sort: ConsumerCol, asc: bool) -> Vec<&'a AppGroup> {
     let filter = filter.trim().to_lowercase();
     let mut order: Vec<&AppGroup> = groups
         .iter()
         .filter(|g| filter.is_empty() || g.key.contains(&filter) || g.name.to_lowercase().contains(&filter))
         .collect();
-    let value = |g: &AppGroup| match sort {
-        ConsumerSort::Cpu => g.cpu as f64,
-        ConsumerSort::Memory => g.memory as f64,
-        ConsumerSort::Disk => g.io_bps,
-        ConsumerSort::Gpu => g.gpu as f64,
-    };
     let desc = !asc;
     order.sort_by(|a, b| {
-        let by_value = value(b).total_cmp(&value(a));
+        let by_value = sort.value(b).total_cmp(&sort.value(a));
         let by = if desc { by_value } else { by_value.reverse() };
         by.then_with(|| b.cpu.total_cmp(&a.cpu))
     });
@@ -1114,6 +1297,9 @@ mod tests {
             count: 1,
             cpu,
             memory,
+            working_set: memory,
+            commit: memory,
+            peak: memory,
             io_bps: 0.0,
             gpu: 0.0,
             has_window: true,
@@ -1125,14 +1311,54 @@ mod tests {
         let groups = [g("a.exe", "Alpha", 90.0, 10), g("b.exe", "Bravo", 5.0, 900), g("c.exe", "Charlie", 30.0, 100)];
         let keys = |v: Vec<&AppGroup>| v.iter().map(|g| g.key.clone()).collect::<Vec<_>>();
         // CPU with the largest first ranks strictly, whatever order the groups came in.
-        assert_eq!(keys(consumer_order(&groups, "", ConsumerSort::Cpu, false)), ["a.exe", "c.exe", "b.exe"]);
-        assert_eq!(keys(consumer_order(&groups, "", ConsumerSort::Memory, false)), ["b.exe", "c.exe", "a.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", ConsumerCol::Cpu, false)), ["a.exe", "c.exe", "b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", ConsumerCol::Memory, false)), ["b.exe", "c.exe", "a.exe"]);
         // Clicking the active header again turns the order around.
-        assert_eq!(keys(consumer_order(&groups, "", ConsumerSort::Memory, true)), ["a.exe", "c.exe", "b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "", ConsumerCol::Memory, true)), ["a.exe", "c.exe", "b.exe"]);
         // The filter sees the image key and the display name, ignoring case.
-        assert_eq!(keys(consumer_order(&groups, "BRA", ConsumerSort::Cpu, false)), ["b.exe"]);
-        assert_eq!(keys(consumer_order(&groups, "char", ConsumerSort::Cpu, false)), ["c.exe"]);
-        assert!(consumer_order(&groups, "nothing", ConsumerSort::Cpu, false).is_empty());
+        assert_eq!(keys(consumer_order(&groups, "BRA", ConsumerCol::Cpu, false)), ["b.exe"]);
+        assert_eq!(keys(consumer_order(&groups, "char", ConsumerCol::Cpu, false)), ["c.exe"]);
+        assert!(consumer_order(&groups, "nothing", ConsumerCol::Cpu, false).is_empty());
+    }
+
+    /// The picker's saved ids select columns in picker order; a file with none (or only ids this
+    /// build no longer knows) reads as the default set.
+    #[test]
+    fn consumer_columns_come_from_the_saved_ids_in_picker_order() {
+        assert_eq!(consumer_columns_from(&[]), ConsumerCol::DEFAULT.to_vec());
+        let saved: Vec<String> = ["gpu", "memory", "workingSet", "unknown"].into_iter().map(String::from).collect();
+        assert_eq!(consumer_columns_from(&saved), [ConsumerCol::Memory, ConsumerCol::WorkingSet, ConsumerCol::Gpu]);
+        assert_eq!(consumer_columns_from(&["unknown".to_string()]), ConsumerCol::DEFAULT.to_vec());
+    }
+
+    /// The new columns take the process table's names and read the app groups' memory split.
+    #[test]
+    fn consumer_columns_name_and_value_the_memory_split() {
+        assert_eq!(ConsumerCol::Memory.title(), "Private memory");
+        assert_eq!(ConsumerCol::WorkingSet.title(), "Working set");
+        let g = AppGroup {
+            key: "a.exe".into(),
+            name: "Alpha".into(),
+            count: 2,
+            cpu: 3.0,
+            memory: 100 << 20,
+            working_set: 140 << 20,
+            commit: 160 << 20,
+            peak: 180 << 20,
+            io_bps: 1024.0,
+            gpu: 4.0,
+            has_window: true,
+            system: false,
+            top: 0,
+            root: 0,
+            icon: None,
+        };
+        assert_eq!(ConsumerCol::Memory.value(&g), (100 << 20) as f64);
+        assert_eq!(ConsumerCol::WorkingSet.value(&g), (140 << 20) as f64);
+        assert_eq!(ConsumerCol::SharedMemory.value(&g), (40 << 20) as f64);
+        assert_eq!(ConsumerCol::Commit.value(&g), (160 << 20) as f64);
+        assert_eq!(ConsumerCol::Peak.value(&g), (180 << 20) as f64);
+        assert_eq!(ConsumerCol::SharedMemory.text(&g), (format_bytes((40 << 20) as f64), false));
     }
 
     #[test]
@@ -1156,7 +1382,7 @@ mod tests {
 
     #[test]
     fn the_leader_follows_the_bottleneck() {
-        let g = |key: &str, cpu: f32, memory: u64| AppGroup { key: key.into(), name: key.into(), count: 1, cpu, memory, io_bps: 0.0, gpu: 0.0, has_window: true, system: false, top: 0, root: 0, icon: None };
+        let g = |key: &str, cpu: f32, memory: u64| AppGroup { key: key.into(), name: key.into(), count: 1, cpu, memory, working_set: memory, commit: memory, peak: memory, io_bps: 0.0, gpu: 0.0, has_window: true, system: false, top: 0, root: 0, icon: None };
         let groups = [g("a", 50.0, 10), g("b", 5.0, 900)];
         assert_eq!(leader(&groups, Some(Bottleneck::Memory)).map(|g| g.key.as_str()), Some("b"));
         assert_eq!(leader(&groups, Some(Bottleneck::Cpu)).map(|g| g.key.as_str()), Some("a"));

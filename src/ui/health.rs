@@ -113,6 +113,12 @@ pub struct AppGroup {
     pub cpu: f32,
     /// Private working set, bytes.
     pub memory: u64,
+    /// The whole working set, private and shared, bytes.
+    pub working_set: u64,
+    /// Commit charge (private bytes).
+    pub commit: u64,
+    /// The largest peak working set among the members, bytes.
+    pub peak: u64,
     /// Read plus write rate, bytes/s.
     pub io_bps: f64,
     pub gpu: f32,
@@ -150,6 +156,9 @@ pub fn app_groups(rows: &[ProcessRow], show_self: bool) -> Vec<AppGroup> {
                 count: 0,
                 cpu: 0.0,
                 memory: 0,
+                working_set: 0,
+                commit: 0,
+                peak: 0,
                 io_bps: 0.0,
                 gpu: 0.0,
                 has_window: false,
@@ -172,6 +181,9 @@ pub fn app_groups(rows: &[ProcessRow], show_self: bool) -> Vec<AppGroup> {
         e.count += 1;
         e.cpu += r.cpu_pct;
         e.memory += r.private_working_set;
+        e.working_set += r.working_set;
+        e.commit += r.commit;
+        e.peak = e.peak.max(r.peak_working_set);
         e.io_bps += r.io_bps;
         e.gpu += r.gpu_pct;
         e.has_window |= r.has_window;

@@ -29,6 +29,9 @@
 
 pub mod common;
 pub mod cost;
+#[cfg(windows)]
+pub(crate) mod pdh;
+pub mod diag;
 pub mod drm_fdinfo;
 pub mod hwinfo;
 #[cfg(target_os = "linux")]
@@ -48,6 +51,8 @@ mod imp;
 pub use imp::{probe, Collector, SOURCES};
 #[cfg(windows)]
 pub use imp::query_processor_performance;
+#[cfg(windows)]
+pub(crate) use imp::parse_gpu_instance;
 
 use crate::process::ProcessRow;
 use std::collections::VecDeque;
@@ -1018,10 +1023,17 @@ mod tests {
         assert!(sampler_wait(0, Duration::ZERO) >= Duration::from_secs(3600), "paused: until woken");
     }
 
+    /// Building the PDH query can take longer than the channel timeout on a loaded machine; it
+    /// is not what these sampler tests measure, so pay it before they start waiting.
+    fn warm_pdh() {
+        let _ = Collector::new();
+    }
+
     /// A paused sampler takes its first sample and then sleeps; a refresh and a new interval wake
     /// it at once instead of after its long wait (#194).
     #[test]
     fn a_sleeping_sampler_wakes_for_a_refresh_and_a_new_interval() {
+        warm_pdh();
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Mutex::new(tx);
         let s = Sampler::start(None, 8, move |snap, _| {
@@ -1042,6 +1054,7 @@ mod tests {
     /// so the callback's channel disconnects once the thread is gone.
     #[test]
     fn dropping_the_sampler_ends_its_thread() {
+        warm_pdh();
         for interval in [Some(Duration::from_millis(50)), None, Some(Duration::from_secs(3600))] {
             let (tx, rx) = std::sync::mpsc::channel::<u64>();
             let tx = Mutex::new(tx);
