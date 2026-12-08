@@ -314,7 +314,7 @@ impl Default for Alerts {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Diagnostics {
-    /// Milliseconds between samples (100, 200 or 250).
+    /// Milliseconds between samples: 100, 200, 250, 500, 1000 or 2000.
     pub sample_interval_ms: u32,
     /// Keep the sampler (and the hotkey) running after the page is left.
     pub keep_sampling: bool,

@@ -3,7 +3,7 @@
 //!
 //! The ordinary sampler runs at the configured update rate (1 s by default) and keeps averages.
 //! A 200 ms spike disappears in such an average, which is why this sampler exists beside it:
-//! only while the Diagnostics page is open (or while "Keep sampling" is on), at 100–250 ms, and
+//! only while the Diagnostics page is open (or while "Keep sampling" is on), from 100 ms to 2 s, and
 //! it keeps every metric's maximum and threshold hits over the whole run, plus a ring for the
 //! last seconds. A hotkey drops a mark: the 10 s before and the 10 s after are kept as one block,
 //! which is what makes "it hitched just now" answerable afterwards.
@@ -30,6 +30,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// How many seconds before and after a mark are kept.
 pub const PRE_SECS: f32 = 10.0;
 pub const POST_SECS: f32 = 10.0;
+/// The sampling intervals the page offers (milliseconds), fastest first. The slow ends are for
+/// a long, quiet run: at 2 s the 2048-sample ring still covers about an hour.
+pub const INTERVALS_MS: [u32; 6] = [100, 200, 250, 500, 1000, 2000];
+/// The nearest offered interval; old settings knew only 100–250, a hand-edited file may hold
+/// any number.
+pub fn nearest_interval(ms: u64) -> u64 {
+    let ms = ms.min(u32::MAX as u64) as u32;
+    INTERVALS_MS.into_iter().min_by_key(|offer| offer.abs_diff(ms)).unwrap_or(200) as u64
+}
 /// Samples kept for the page's sparklines and the P99/P1 columns. 2048 samples are about 7
 /// minutes at 200 ms; the memory is about 130 KB while the page is open.
 pub const RING_SAMPLES: usize = 2048;
@@ -580,8 +589,8 @@ enum Cmd {
 }
 
 impl Sampler {
-    /// Starts sampling every `interval_ms` (100–250). `None` when PDH is unavailable, or not on
-    /// Windows.
+    /// Starts sampling every `interval_ms` (100 ms to 2 s). `None` when PDH is unavailable, or
+    /// not on Windows.
     pub fn start(interval_ms: u64) -> Option<Self> {
         #[cfg(not(windows))]
         {
@@ -590,7 +599,7 @@ impl Sampler {
         }
         #[cfg(windows)]
         {
-            let interval_ms = interval_ms.clamp(100, 250);
+            let interval_ms = nearest_interval(interval_ms);
             let shared = Arc::new(Mutex::new(Shared { interval_ms, ..Default::default() }));
             let (tx, rx) = mpsc::channel::<Cmd>();
             let stop = Arc::new(AtomicBool::new(false));
@@ -627,7 +636,7 @@ impl Sampler {
                         match rx.recv_timeout(wait.max(Duration::from_millis(1))) {
                             Ok(Cmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
                             Ok(Cmd::Interval(ms)) => {
-                                interval = Duration::from_millis(ms.clamp(100, 250));
+                                interval = Duration::from_millis(nearest_interval(ms));
                                 next = std::time::Instant::now() + interval;
                             }
                             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -715,7 +724,7 @@ impl Sampler {
     }
 
     pub fn set_interval(&self, interval_ms: u64) {
-        let ms = interval_ms.clamp(100, 250);
+        let ms = nearest_interval(interval_ms);
         let mut g = self.shared.lock().unwrap_or_else(|e| e.into_inner());
         if g.interval_ms == ms {
             return;
@@ -843,6 +852,20 @@ mod tests {
             s.set(m, Some(v as f64));
         }
         s
+    }
+
+    #[test]
+    fn the_offered_intervals_go_up_to_two_seconds() {
+        assert_eq!(INTERVALS_MS, [100, 200, 250, 500, 1000, 2000]);
+        for ms in INTERVALS_MS {
+            assert_eq!(nearest_interval(ms as u64), ms as u64);
+        }
+        assert_eq!(nearest_interval(0), 100);
+        assert_eq!(nearest_interval(50), 100);
+        assert_eq!(nearest_interval(125), 100);
+        assert_eq!(nearest_interval(300), 250, "a hand-edited value lands on a choice");
+        assert_eq!(nearest_interval(600), 500);
+        assert_eq!(nearest_interval(5000), 2000);
     }
 
     #[test]

@@ -160,14 +160,14 @@ impl DiagUi {
             return;
         }
         if self.sampler.is_none() && !self.failed {
-            let interval = interval_ms.clamp(100, 250);
+            let interval = diag::nearest_interval(interval_ms);
             match diag::Sampler::start(interval) {
                 Some(s) => self.sampler = Some(s),
                 None => self.failed = true,
             }
         }
         if let Some(s) = &self.sampler {
-            s.set_interval(interval_ms.clamp(100, 250));
+            s.set_interval(diag::nearest_interval(interval_ms));
         }
     }
 
@@ -255,7 +255,7 @@ impl App {
         // sample, so the two do not serialize that cost.
         let system_sampled = self.last_seq > 0 || self.diag.sampler.is_some();
         let want = self.caps.diagnostics && system_sampled && (active || self.settings.diagnostics.keep_sampling);
-        let interval = self.settings.diagnostics.sample_interval_ms.clamp(100, 250);
+        let interval = diag::nearest_interval(self.settings.diagnostics.sample_interval_ms as u64) as u32;
         if interval != self.settings.diagnostics.sample_interval_ms {
             self.settings.diagnostics.sample_interval_ms = interval;
             self.settings_dirty = true;
@@ -436,10 +436,11 @@ impl App {
             .collect();
         let samples = self.diag.view.as_ref().map_or(0, sample_count);
         let secs = self.diag.view.as_ref().map_or(0.0, |v| v.latest.at);
+        let every = interval_text(self.settings.diagnostics.sample_interval_ms as u64);
         let subtitle = if samples == 0 {
-            tf("Every {} ms \u{b7} waiting for the first sample", &[&self.settings.diagnostics.sample_interval_ms])
+            tf("Every {} \u{b7} waiting for the first sample", &[&every])
         } else {
-            tf("Every {} ms \u{b7} {} samples over {} s \u{b7} P99 of the last {} s", &[&self.settings.diagnostics.sample_interval_ms, &samples, &format!("{secs:.0}"), &format!("{:.0}", self.diag.view.as_ref().map_or(0.0, |v| v.ring_secs))])
+            tf("Every {} \u{b7} {} samples over {} s \u{b7} P99 of the last {} s", &[&every, &samples, &format!("{secs:.0}"), &format!("{:.0}", self.diag.view.as_ref().map_or(0.0, |v| v.ring_secs))])
         };
         let body = self.page_title(ui, &pal, crate::i18n::t("Diagnostics"), &subtitle);
         let mut act = Actions::default();
@@ -506,7 +507,7 @@ impl App {
         self.diag.consumer_asc = asc;
         self.apply_diag_actions(act, ui.ctx());
         if self.diag.sampler.is_some() {
-            ui.ctx().request_repaint_after(Duration::from_millis(self.settings.diagnostics.sample_interval_ms.clamp(100, 250) as u64));
+            ui.ctx().request_repaint_after(Duration::from_millis(diag::nearest_interval(self.settings.diagnostics.sample_interval_ms as u64)));
         }
     }
 
@@ -1151,11 +1152,16 @@ impl App {
                 } else {
                     t("Stopped")
                 }).size(12.5).color(pal.text));
-                let labels = [t("100 ms"), t("200 ms"), t("250 ms")];
-                let chosen = [100, 200, 250].iter().position(|ms| *ms == interval).unwrap_or(1);
-                if let Some(i) = widgets::segmented(ui, &labels, chosen, &pal, true) {
-                    act.interval = Some([100, 200, 250][i]);
-                }
+                ui.label(egui::RichText::new(t("Interval")).size(11.5).color(pal.text_dim));
+                let current = interval_text(interval as u64);
+                let combo = egui::ComboBox::from_id_salt("diag-interval").width(104.0).selected_text(theme::button_text(current)).show_ui(ui, |ui| {
+                    for ms in diag::INTERVALS_MS {
+                        if ui.selectable_label(ms == interval, theme::button_text(interval_text(ms as u64))).clicked() {
+                            act.interval = Some(ms);
+                        }
+                    }
+                });
+                combo.response.on_hover_text(t("Sampling interval"));
                 if widgets::toggle(ui, &mut keep, &pal).changed() {
                     act.keep = Some(keep);
                 }
@@ -1249,6 +1255,11 @@ fn metric_color(fd: &FrameData<'_>, m: Metric) -> Color32 {
         Metric::DiskQueue | Metric::DiskTimePct => fd.metric("disk"),
         Metric::GpuPct => fd.metric("gpu"),
     }
+}
+
+/// "200 ms" or "2 s" for the interval control and the page subtitle.
+fn interval_text(ms: u64) -> String {
+    if ms >= 1000 { tf("{} s", &[&(ms / 1000)]) } else { tf("{} ms", &[&ms]) }
 }
 
 fn value_text(v: Option<f32>, m: Metric) -> String {
