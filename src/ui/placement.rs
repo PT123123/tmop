@@ -49,12 +49,25 @@ fn normal(info: &ViewportInfo) -> bool {
 /// The window's position now, in the frame of reference of [`WindowPos`]. egui's `outer_rect` is
 /// the frame in pixels divided by `pixels_per_point`, so multiplying gives the pixels back. The
 /// scale saved with it is the monitor's, without egui's zoom.
-pub fn current_position(info: &ViewportInfo, pixels_per_point: f32) -> Option<WindowPos> {
-    if !normal(info) || pixels_per_point <= 0.0 {
+fn frame_position(info: &ViewportInfo, pixels_per_point: f32) -> Option<WindowPos> {
+    if pixels_per_point <= 0.0 {
         return None;
     }
     let min = info.outer_rect?.min;
     Some(WindowPos { x: (min.x * pixels_per_point).round() as i32, y: (min.y * pixels_per_point).round() as i32, scale: native_scale(info, pixels_per_point) })
+}
+
+pub fn current_position(info: &ViewportInfo, pixels_per_point: f32) -> Option<WindowPos> {
+    if !normal(info) {
+        return None;
+    }
+    frame_position(info, pixels_per_point)
+}
+
+/// The frame's top left while the window is maximized: it names the monitor the window filled,
+/// so a later maximized start can open on the same one.
+fn maximized_position(info: &ViewportInfo, pixels_per_point: f32) -> Option<WindowPos> {
+    (info.maximized == Some(true)).then(|| frame_position(info, pixels_per_point)).flatten()
 }
 
 /// The window's inner size now, in points at zoom 1 (what `ViewportBuilder::with_inner_size`
@@ -90,6 +103,8 @@ pub struct Placement {
     restore: Option<WindowPos>,
     pos: Settle<WindowPos>,
     size: Settle<[f32; 2]>,
+    /// The last seen top left of the frame while maximized (the monitor).
+    maximized: Option<WindowPos>,
 }
 
 /// What one frame of [`Placement::frame`] asks for.
@@ -101,6 +116,8 @@ pub struct Frame {
     pub position: Option<WindowPos>,
     /// The size to save (it has settled).
     pub size: Option<[f32; 2]>,
+    /// The monitor to save while the window is maximized.
+    pub maximized_position: Option<WindowPos>,
 }
 
 impl Placement {
@@ -113,6 +130,10 @@ impl Placement {
     /// One frame of the window at `time` (seconds, any origin).
     pub fn frame(&mut self, info: &ViewportInfo, pixels_per_point: f32, time: f64) -> Frame {
         let now = current_position(info, pixels_per_point);
+        let maximized = maximized_position(info, pixels_per_point);
+        if maximized.is_some() {
+            self.maximized = maximized;
+        }
         if let Some(saved) = self.restore {
             if info.maximized == Some(true) || info.fullscreen == Some(true) {
                 self.restore = None;
@@ -125,12 +146,13 @@ impl Placement {
             // Else no position yet (minimized, or a system that does not report one): it is
             // checked on a later frame, and the size still counts meanwhile.
         }
-        Frame { move_to: None, position: self.pos.observe(now, time), size: self.size.observe(current_size(info, pixels_per_point), time) }
+        Frame { move_to: None, position: self.pos.observe(now, time), size: self.size.observe(current_size(info, pixels_per_point), time), maximized_position: maximized }
     }
 
-    /// The last position and size seen, settled or not (for the last save at exit).
-    pub fn latest(&self) -> (Option<WindowPos>, Option<[f32; 2]>) {
-        (self.pos.seen.map(|(v, _)| v), self.size.seen.map(|(v, _)| v))
+    /// The last position and size seen, settled or not (for the last save at exit), and the last
+    /// maximized monitor.
+    pub fn latest(&self) -> (Option<WindowPos>, Option<[f32; 2]>, Option<WindowPos>) {
+        (self.pos.seen.map(|(v, _)| v), self.size.seen.map(|(v, _)| v), self.maximized)
     }
 }
 
@@ -207,6 +229,42 @@ pub fn usable(saved: Option<WindowPos>, width: f32) -> Option<WindowPos> {
     reachable(&saved, width, screens().as_deref()).then_some(saved)
 }
 
+/// The inner size to create a maximized window with: the saved normal size clamped to the
+/// monitor at `pos`. A window wider than its monitor is moved by Windows to another one before
+/// it maximizes, which is why a maximized start on a narrower monitor used to jump.
+pub fn fit_maximized(size: [f32; 2], pos: &WindowPos) -> [f32; 2] {
+    fit_size(size, pos, screens().as_deref())
+}
+
+fn fit_size(size: [f32; 2], pos: &WindowPos, screens: Option<&[[i32; 4]]>) -> [f32; 2] {
+    let Some(screens) = screens else { return size };
+    let scale = if pos.scale > 0.0 { pos.scale } else { 1.0 };
+    // A maximized frame's outer top left sits a border-width outside the work area (the
+    // invisible resize border). Pick the screen its title-bar strip overlaps most, not the one
+    // whose rectangle happens to contain the corner.
+    let strip_w = (120.0 * scale).round().max(1.0) as i32;
+    let strip_h = (24.0 * scale).round().max(1.0) as i32;
+    let (left, top) = (pos.x, pos.y);
+    let (right, bottom) = (pos.x + strip_w, pos.y + strip_h);
+    let mut best: Option<([i32; 4], i64)> = None;
+    for &[l, t, r, b] in screens {
+        let w = right.min(r) - left.max(l);
+        let h = bottom.min(b) - top.max(t);
+        if w > 0 && h > 0 {
+            let area = w as i64 * h as i64;
+            if best.is_none_or(|(_, a)| area > a) {
+                best = Some(([l, t, r, b], area));
+            }
+        }
+    }
+    let Some((work, _)) = best else { return size };
+    // The frame (the custom title bar and the invisible resize border) is not part of the
+    // inner size; keep a margin in points so the outer window still fits.
+    let max_w = (work[2] - work[0]) as f32 / scale - 24.0;
+    let max_h = (work[3] - work[1]) as f32 / scale - 48.0;
+    [size[0].min(max_w.max(320.0)), size[1].min(max_h.max(240.0))]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +326,22 @@ mod tests {
     }
 
     #[test]
+    fn a_maximized_window_names_its_monitor() {
+        let mut i = info(pos2(-8.0, -8.0), [2560.0, 1327.0]);
+        i.maximized = Some(true);
+        assert_eq!(current_position(&i, 1.0), None, "a maximized frame is not a normal place");
+        assert_eq!(maximized_position(&i, 1.0), Some(WindowPos { x: -8, y: -8, scale: 1.0 }));
+        let mut p = Placement::new(None);
+        assert_eq!(p.frame(&i, 1.0, 0.0).maximized_position, Some(WindowPos { x: -8, y: -8, scale: 1.0 }));
+        assert_eq!(p.latest().2, Some(WindowPos { x: -8, y: -8, scale: 1.0 }), "also for the last save");
+        // A normal window has no monitor to name; the last one is kept for the next maximized start.
+        let normal = info(pos2(300.0, 200.0), [1320.0, 860.0]);
+        assert_eq!(maximized_position(&normal, 1.0), None);
+        assert_eq!(p.frame(&normal, 1.0, 0.1).maximized_position, None);
+        assert_eq!(p.latest().2, Some(WindowPos { x: -8, y: -8, scale: 1.0 }));
+    }
+
+    #[test]
     fn saves_once_the_window_holds_still() {
         let mut p = Placement::new(None);
         let a = info(pos2(100.0, 100.0), [800.0, 600.0]);
@@ -301,6 +375,21 @@ mod tests {
         m.maximized = Some(true);
         assert_eq!(p.frame(&m, 1.0, 0.0).move_to, None);
         assert_eq!(p.frame(&info(pos2(0.0, 0.0), [800.0, 600.0]), 1.0, 0.1).move_to, None);
+    }
+
+    #[test]
+    fn a_maximized_start_fits_the_monitor() {
+        let screens = [[-4400, -169, -3200, 1638], [0, 0, 2560, 1350]];
+        let narrow = WindowPos { x: -4400, y: -169, scale: 1.0 };
+        // A normal size saved on another monitor is clamped to this one's work area (1200 px).
+        assert_eq!(fit_size([2560.0, 1327.0], &narrow, Some(&screens)), [1176.0, 1327.0]);
+        let primary = WindowPos { x: 0, y: 0, scale: 1.0 };
+        assert_eq!(fit_size([1320.0, 860.0], &primary, Some(&screens)), [1320.0, 860.0]);
+        // At 200 % the work area is half as many points.
+        let scaled = WindowPos { x: -3200, y: 0, scale: 2.0 };
+        assert_eq!(fit_size([2560.0, 1327.0], &scaled, Some(&[[-3200, 0, 0, 1820]])), [1576.0, 862.0]);
+        // Unknown screens leave the size alone, as before.
+        assert_eq!(fit_size([2560.0, 1327.0], &narrow, None), [2560.0, 1327.0]);
     }
 
     #[test]
@@ -357,6 +446,6 @@ mod tests {
         let mut i = info(pos2(0.0, 0.0), [1000.0, 700.0]);
         i.outer_rect = None;
         assert_eq!(p.frame(&i, 1.0, 0.0), Frame::default());
-        assert_eq!(p.frame(&i, 1.0, 0.6), Frame { move_to: None, position: None, size: Some([1000.0, 700.0]) });
+        assert_eq!(p.frame(&i, 1.0, 0.6), Frame { move_to: None, position: None, size: Some([1000.0, 700.0]), maximized_position: None });
     }
 }

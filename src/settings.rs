@@ -120,6 +120,10 @@ pub struct Window {
     pub gpus_separated: bool,
     /// The main window was maximized when it was last shown; it opens maximized again.
     pub maximized: bool,
+    /// Where the frame's top left was while the window was maximized (the monitor it filled);
+    /// a maximized start opens on that monitor again. `None` without a maximized start since
+    /// this field was added.
+    pub maximized_position: Option<WindowPos>,
     /// Show each physical disk on its own instead of the grouped view.
     pub disks_separated: bool,
     /// Where the main window was last shown neither maximized, minimized nor full screen; it
@@ -386,6 +390,7 @@ impl Default for Window {
             performance_cpus_expanded: true,
             gpus_separated: false,
             maximized: false,
+            maximized_position: None,
             disks_separated: false,
             position: None,
             size: None,
@@ -922,13 +927,15 @@ mod tests {
         let mut s = Settings::default();
         s.window.position = Some(WindowPos { x: -7, y: 52, scale: 1.25 });
         s.window.size = Some([1320.0, 860.4]);
+        s.window.maximized_position = Some(WindowPos { x: -4407, y: -176, scale: 1.0 });
         s.popout.position = Some(WindowPos { x: 1500, y: 120, scale: 1.0 });
         let load = parse(&s.to_json());
         assert!(load.unknown_keys.is_empty(), "{:?}", load.unknown_keys);
         assert_eq!(load.settings, s);
         // A hand-edited place missing a key still loads.
-        let partial = parse(r#"{"version":1,"window":{"position":{"x":10,"y":20}}}"#).settings;
+        let partial = parse(r#"{"version":1,"window":{"position":{"x":10,"y":20},"maximizedPosition":{"x":-4407,"y":-176}}}"#).settings;
         assert_eq!(partial.window.position, Some(WindowPos { x: 10, y: 20, scale: 1.0 }));
+        assert_eq!(partial.window.maximized_position, Some(WindowPos { x: -4407, y: -176, scale: 1.0 }));
     }
 
     #[test]

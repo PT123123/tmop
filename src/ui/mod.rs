@@ -431,8 +431,12 @@ pub struct Launch {
     /// claimed with retries while that one lets go of them.
     pub replacing: bool,
     /// The saved position the first window was created at, for its first frame to check
-    /// ([`placement::Placement`]); `None` when there is none or the window opens maximized.
+    /// ([`placement::Placement`]); `None` when there is none.
     pub restore: Option<settings::WindowPos>,
+    /// Ask for the maximized state on the first frame instead of at window creation. A
+    /// maximized window created by the window system ignores the saved position and opens on
+    /// the active monitor; the first frame maximizes the already placed normal window instead.
+    pub maximize: bool,
 }
 
 /// [`Page::NAV`] minus the pages `caps` does not support, and minus Docker unless `docker`.
@@ -475,6 +479,13 @@ impl MaximizedMemory {
         }
         Some(reported)
     }
+
+    /// The window was asked to start maximized and has not yet reported it (or the grace is
+    /// still running): its frame must not be saved as the normal place, because it is the
+    /// maximized monitor's rect.
+    pub fn uncertain(&self) -> bool {
+        self.waiting
+    }
 }
 
 pub struct App {
@@ -487,6 +498,8 @@ pub struct App {
     pub settings_dirty: bool,
     /// What of the window's maximized state is remembered, see [`MaximizedMemory`].
     maximized_memory: MaximizedMemory,
+    /// The main window's HWND (0 if unknown), for native window placement calls.
+    hwnd: isize,
     /// Where the first window (the main window, or the popout of `--popout`) is (#203).
     placement: placement::Placement,
     /// The same for the popout next to the main window, while it is open.
@@ -596,6 +609,26 @@ fn main_hwnd(cc: &eframe::CreationContext<'_>) -> isize {
     }
 }
 
+/// Maximizes the freshly created window on `target`'s monitor. The window is created normal,
+/// because Windows ignores a saved position when it creates an already maximized window and
+/// shows it on the active monitor instead.
+#[cfg(windows)]
+fn maximize_window(hwnd: isize, target: Option<settings::WindowPos>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, ShowWindow, SW_MAXIMIZE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER};
+    if hwnd == 0 {
+        return;
+    }
+    let hwnd = HWND(hwnd as *mut _);
+    // SAFETY: plain window calls on the window eframe just created for this thread.
+    unsafe {
+        if let Some(t) = target {
+            let _ = SetWindowPos(hwnd, None, t.x, t.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+    }
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, settings: Settings, status: String, launch: Launch) -> Self {
         let popout_only = launch.popout_only;
@@ -662,6 +695,7 @@ impl App {
             settings,
             settings_dirty: false,
             maximized_memory: MaximizedMemory::new(settings_maximized),
+            hwnd: main_hwnd(cc),
             placement: placement::Placement::new(launch.restore),
             popout_placement: placement::Placement::default(),
             popout_spawn: None,
@@ -727,6 +761,10 @@ impl App {
                 }
             }),
         };
+        #[cfg(windows)]
+        if launch.maximize {
+            maximize_window(app.hwnd, launch.restore);
+        }
         if !popout_only {
             crate::update::remove_leftover();
             app.updates.check_on_start(&app.settings.general);
@@ -945,7 +983,7 @@ impl App {
         }
         let close = ctx.show_viewport_immediate(ViewportId::from_hash_of("tmop-popout"), builder, |ui, _class| {
             let c = self.popout_ui(ui, fd, &skin);
-            if track_window(ui.ctx(), &mut self.popout_placement, &mut self.settings.popout.position, None) {
+            if track_window(ui.ctx(), &mut self.popout_placement, &mut self.settings.popout.position, None, None) {
                 self.settings_dirty = true;
             }
             c || ui.input(|i| i.viewport().close_requested())
@@ -1190,9 +1228,12 @@ impl eframe::App for App {
         self.save_palette_edits(true);
         // The windows' last places, also when they had not yet settled (#203).
         if self.shot.is_none() {
-            let (pos, size) = self.placement.latest();
+            let (pos, size, maximized_pos) = self.placement.latest();
             let (pos_slot, size_slot) = if self.popout_only { (&mut self.settings.popout.position, None) } else { (&mut self.settings.window.position, Some(&mut self.settings.window.size)) };
             self.settings_dirty |= store(pos_slot, pos) | size_slot.is_some_and(|slot| store(slot, size));
+            if !self.popout_only {
+                self.settings_dirty |= store(&mut self.settings.window.maximized_position, maximized_pos);
+            }
             if self.popout_open && !self.popout_only {
                 self.settings_dirty |= store(&mut self.settings.popout.position, self.popout_placement.latest().0);
             }
@@ -1216,13 +1257,19 @@ fn store<T: PartialEq>(slot: &mut Option<T>, value: Option<T>) -> bool {
 
 /// One frame of `placement` for the window of `ctx`'s viewport (#203): moves the window onto its
 /// saved pixel once, and writes a settled position into `pos` and a settled size into `size`.
-/// True when one of them changed.
-fn track_window(ctx: &egui::Context, placement: &mut placement::Placement, pos: &mut Option<settings::WindowPos>, size: Option<&mut Option<[f32; 2]>>) -> bool {
+/// `maximized` receives the monitor while the window is maximized. True when one of them changed.
+fn track_window(
+    ctx: &egui::Context,
+    placement: &mut placement::Placement,
+    pos: &mut Option<settings::WindowPos>,
+    size: Option<&mut Option<[f32; 2]>>,
+    maximized: Option<&mut Option<settings::WindowPos>>,
+) -> bool {
     let frame = ctx.input(|i| placement.frame(i.viewport(), i.pixels_per_point(), i.time));
     if let Some(p) = frame.move_to {
         ctx.send_viewport_cmd(ViewportCommand::OuterPosition(p));
     }
-    store(pos, frame.position) | size.is_some_and(|slot| store(slot, frame.size))
+    store(pos, frame.position) | size.is_some_and(|slot| store(slot, frame.size)) | maximized.is_some_and(|slot| store(slot, frame.maximized_position))
 }
 
 /// OpenGL's `GL_RENDERER` for the window, e.g. `llvmpipe (LLVM 21.1.0, 256 bits)`.
@@ -1559,7 +1606,7 @@ impl App {
             if self.popout_ui(root, &fd, &skin) {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
-            if self.shot.is_none() && track_window(ctx, &mut self.placement, &mut self.settings.popout.position, None) {
+            if self.shot.is_none() && track_window(ctx, &mut self.placement, &mut self.settings.popout.position, None, None) {
                 self.settings_dirty = true;
             }
         } else if self.tray_ui.vis.hidden {
@@ -1582,8 +1629,14 @@ impl App {
                     }
                 }
             }
-            // And where it was, and how large, while neither maximized nor minimized (#203).
-            if self.shot.is_none() && track_window(ctx, &mut self.placement, &mut self.settings.window.position, Some(&mut self.settings.window.size)) {
+            // And where it was, and how large, while neither maximized nor minimized (#203). A
+            // window asked to start maximized may still report false for its first frames; its
+            // rectangle then is the maximized monitor's, not a normal place, so wait for the
+            // grace (the maximized monitor itself is saved separately).
+            if self.shot.is_none()
+                && !self.maximized_memory.uncertain()
+                && track_window(ctx, &mut self.placement, &mut self.settings.window.position, Some(&mut self.settings.window.size), Some(&mut self.settings.window.maximized_position))
+            {
                 self.settings_dirty = true;
             }
             self.replace_poll(ctx);
