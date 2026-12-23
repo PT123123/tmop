@@ -31,6 +31,8 @@ pub enum Why {
     Setting,
     /// "Turn on automatically on battery", and the machine runs on its battery.
     Battery,
+    /// Game mode: the switch next to the version in the header.
+    GameMode,
 }
 
 /// Whether the mode is on, and why. The switch wins over the battery.
@@ -93,6 +95,7 @@ pub fn tooltip(why: Why, configured: Option<Duration>, recording: bool) -> Strin
     let reason = match why {
         Why::Setting => "Low-power mode is on (Settings > General).",
         Why::Battery => "Low-power mode is on because this computer runs on its battery (Settings > General).",
+        Why::GameMode => "Game mode is on (the switch next to the version): the pages that watch the PC sample once a second, draw plain graphs and redraw at most 15 times a second.",
     };
     format!("{reason}\nGraphs: no glide, glow or fill; {rate}; fewer redraws while the window is in the background. Readings stay exact.")
 }

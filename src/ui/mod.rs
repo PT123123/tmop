@@ -639,7 +639,7 @@ impl App {
         csv::set_owner(&ctx, main_hwnd(cc));
         let alert_cfg = std::sync::Arc::new(std::sync::Mutex::new(crate::alerts::Config::from_settings(&settings.alerts, settings.fahrenheit())));
         let alerts_hook = crate::alerts::hook(alert_cfg.clone());
-        let start_interval = crate::lowpower::interval(settings.update_speed().interval(), settings.general.low_power, false);
+        let start_interval = crate::lowpower::interval(settings.update_speed().interval(), settings.general.low_power || settings.general.game_mode, false);
         let battery_ctx = cc.egui_ctx.clone();
         let battery = crate::lowpower::BatteryWatch::start(crate::pro::power::source, move || battery_ctx.request_repaint());
         let sampler = Sampler::start(start_interval, history_capacity(settings.graphs.history_multiplier), move |snap, rows| {
@@ -857,10 +857,19 @@ impl App {
         crate::lowpower::bloom(set, self.low_power().is_some())
     }
 
-    /// Whether low-power mode is on, and why (#194).
+    /// Whether low-power mode is on, and why (#194). Game mode uses the same plain, slower
+    /// path and says so as its own reason.
     pub fn low_power(&self) -> Option<crate::lowpower::Why> {
         let g = &self.settings.general;
+        if g.game_mode {
+            return Some(crate::lowpower::Why::GameMode);
+        }
         crate::lowpower::active(g.low_power, g.low_power_on_battery, self.battery.on_battery())
+    }
+
+    /// The game-mode switch next to the version in the header.
+    pub fn game_mode(&self) -> bool {
+        self.settings.general.game_mode
     }
 
     /// Whether Settings offers "Turn on automatically on battery": a battery was read, or the
@@ -1727,7 +1736,12 @@ impl App {
         if self.recorder.is_recording() {
             widgets::note_motion();
         }
-        let fps = self.settings.appearance.frame_rate.clamp(10, 240) as f32;
+        let mut fps = self.settings.appearance.frame_rate.clamp(10, 240) as f32;
+        if self.settings.general.game_mode {
+            // Game mode: the watching pages redraw at most 15 times a second; samples still
+            // arrive at their own rate. The 60 fps redraws were most of their idle CPU.
+            fps = fps.min(15.0);
+        }
         let drawn_motion = widgets::take_motion();
         self.paced = hf && (drawn_motion || smooth_moving);
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);

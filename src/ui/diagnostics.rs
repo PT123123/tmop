@@ -246,6 +246,12 @@ struct Actions {
 }
 
 impl App {
+    /// The Diagnostics sampler's effective interval: game mode caps the fast sampler at 1 s.
+    fn diag_interval_ms(&self) -> u32 {
+        let configured = diag::nearest_interval(self.settings.diagnostics.sample_interval_ms as u64) as u32;
+        if self.settings.general.game_mode { configured.max(1000) } else { configured }
+    }
+
     /// Runs every frame before drawing: the sampler's life, the hotkey's registration, and the
     /// page's copy of the newest sample.
     pub fn sync_diagnostics(&mut self) {
@@ -255,11 +261,14 @@ impl App {
         // sample, so the two do not serialize that cost.
         let system_sampled = self.last_seq > 0 || self.diag.sampler.is_some();
         let want = self.caps.diagnostics && system_sampled && (active || self.settings.diagnostics.keep_sampling);
-        let interval = diag::nearest_interval(self.settings.diagnostics.sample_interval_ms as u64) as u32;
-        if interval != self.settings.diagnostics.sample_interval_ms {
-            self.settings.diagnostics.sample_interval_ms = interval;
+        let configured = diag::nearest_interval(self.settings.diagnostics.sample_interval_ms as u64) as u32;
+        if configured != self.settings.diagnostics.sample_interval_ms {
+            self.settings.diagnostics.sample_interval_ms = configured;
             self.settings_dirty = true;
         }
+        // Game mode: the 100–250 ms sampler is the most expensive thing TMOP does; 1 s is
+        // enough while a game runs. The stored setting stays as the user set it.
+        let interval = if self.settings.general.game_mode { configured.max(1000) } else { configured };
         self.diag.ensure(want, interval as u64);
         if active && self.diag.sampler.is_some() {
             self.diag.refresh_view();
@@ -436,7 +445,12 @@ impl App {
             .collect();
         let samples = self.diag.view.as_ref().map_or(0, sample_count);
         let secs = self.diag.view.as_ref().map_or(0.0, |v| v.latest.at);
-        let every = interval_text(self.settings.diagnostics.sample_interval_ms as u64);
+        let every = interval_text(self.diag_interval_ms() as u64);
+        let every = if self.settings.general.game_mode && self.settings.diagnostics.sample_interval_ms < 1000 {
+            format!("{every} (game mode)")
+        } else {
+            every
+        };
         let subtitle = if samples == 0 {
             tf("Every {} \u{b7} waiting for the first sample", &[&every])
         } else {
@@ -507,7 +521,7 @@ impl App {
         self.diag.consumer_asc = asc;
         self.apply_diag_actions(act, ui.ctx());
         if self.diag.sampler.is_some() {
-            ui.ctx().request_repaint_after(Duration::from_millis(diag::nearest_interval(self.settings.diagnostics.sample_interval_ms as u64)));
+            ui.ctx().request_repaint_after(Duration::from_millis(self.diag_interval_ms() as u64));
         }
     }
 

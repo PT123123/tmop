@@ -25,6 +25,11 @@ use std::time::Duration;
 /// The schema version this build reads and writes.
 pub const VERSION: u32 = 1;
 
+/// A setting that is on unless an older file says otherwise (game mode).
+fn default_true() -> bool {
+    true
+}
+
 /// `MIGRATIONS[i]` upgrades a version `i + 1` file to version `i + 2`.
 const MIGRATIONS: &[fn(&mut Map<String, Value>)] = &[];
 
@@ -78,6 +83,11 @@ pub struct General {
     pub low_power: bool,
     /// Low-power mode also comes on by itself while the computer runs on its battery.
     pub low_power_on_battery: bool,
+    /// Game mode: the pages that watch the PC (Summary, Diagnostics, Performance, Processes)
+    /// use the plain, slower path so they take less from a running game. On by default; the
+    /// version tag in the header is the switch.
+    #[serde(default = "default_true")]
+    pub game_mode: bool,
     /// Empty means the default recordings folder.
     pub recording_folder: String,
     /// Empty means the temporary folder.
@@ -365,6 +375,7 @@ impl Default for General {
             pawnio_cpu_temperature: false,
             low_power: false,
             low_power_on_battery: false,
+            game_mode: true,
             recording_folder: String::new(),
             benchmark_folder: String::new(),
             check_for_updates: false,
@@ -1086,6 +1097,21 @@ mod tests {
         assert!(load.unknown_keys.is_empty());
         assert_eq!(load.settings, s);
         assert!(Settings::from_json(r#"{"version":1,"general":{"lowPower":"yes"}}"#).is_err());
+    }
+
+    /// Game mode is new and on by default for files that predate it.
+    #[test]
+    fn game_mode_defaults_on() {
+        for old in [r#"{"version":1,"general":{"updateSpeed":"fast"}}"#, SAMPLE] {
+            let load = parse(old);
+            assert!(load.unknown_keys.is_empty(), "{:?}", load.unknown_keys);
+            assert!(load.settings.general.game_mode);
+        }
+        let load = parse(r#"{"version":1,"general":{"gameMode":false}}"#);
+        assert!(matches!(load.outcome, LoadOutcome::Loaded) && load.unknown_keys.is_empty());
+        assert!(!load.settings.general.game_mode);
+        let out: Value = serde_json::from_str(&Settings::default().to_json()).unwrap();
+        assert_eq!(out["general"]["gameMode"], Value::Bool(true));
     }
 
     #[test]

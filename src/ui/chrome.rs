@@ -49,6 +49,7 @@ fn low_power_tip(why: crate::lowpower::Why, configured: Option<Duration>, record
     let reason = match why {
         crate::lowpower::Why::Setting => crate::i18n::t("Low-power mode is on (Settings > General)."),
         crate::lowpower::Why::Battery => crate::i18n::t("Low-power mode is on because this computer runs on its battery (Settings > General)."),
+        crate::lowpower::Why::GameMode => crate::i18n::t("Game mode is on (the switch next to the version): the pages that watch the PC use the plain, slower path while a game runs."),
     };
     let tail = crate::i18n::tf("Graphs: no glide, glow or fill; {}; fewer redraws while the window is in the background. Readings stay exact.", &[&rate]);
     format!("{reason}\n{tail}")
@@ -88,9 +89,38 @@ impl App {
             left += 28.0 + 12.0;
             left = widgets::tracked_text(&p, pos2(left, cy), Align2::LEFT_CENTER, "TMOP", theme::semibold(15.0), pal.text, 0.18).right() + 10.0;
             // Which build this is, next to the wordmark: the deployed copies are told apart by it.
+            // The tag is also the game-mode switch (on by default): click it to turn the plain,
+            // slower path for the watching pages on or off.
             let version = concat!("v", env!("CARGO_PKG_VERSION"));
-            p.text(pos2(left, cy + 7.0), Align2::LEFT_CENTER, version, theme::mono(10.0), pal.text_faint);
-            left += widgets::text_width(&p, version, theme::mono(10.0)) + 12.0;
+            let vfont = theme::mono(10.0);
+            let vw = widgets::text_width(&p, version, vfont.clone());
+            let game_on = self.settings.general.game_mode;
+            let pill = Rect::from_min_size(pos2(left - 4.0, cy - 3.0), vec2(vw + 28.0, 20.0));
+            let tip = if crate::i18n::is_chinese() {
+                if game_on {
+                    "游戏模式：开（点击关闭）\n概览/诊断/性能/进程走低开销路径：1 秒采样、无 glide/glow/fill、重绘上限 15fps。"
+                } else {
+                    "游戏模式：关（点击开启）\n开启后这几个页面走低开销路径，少抢游戏资源。"
+                }
+            } else if game_on {
+                "Game mode: on (click to turn off). Summary, Diagnostics, Performance and Processes use the plain, slower path: 1 s sampling, no glide/glow/fill, redraws capped at 15 fps."
+            } else {
+                "Game mode: off (click to turn on). The watching pages stop taking extra CPU from a running game."
+            };
+            let resp = ui.interact(pill, ui.scope_id().with("hdr-game-mode"), Sense::click())
+                .on_hover_text(tip)
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if resp.clicked() {
+                self.settings.general.game_mode = !game_on;
+                self.settings_dirty = true;
+                ctx.request_repaint();
+            }
+            p.rect_filled(pill, 10.0, if game_on { pal.selection } else if resp.hovered() { pal.hover } else { pal.control });
+            p.rect_stroke(pill, 10.0, Stroke::new(1.0_f32, if game_on { pal.accent } else { pal.control_stroke }), egui::StrokeKind::Outside);
+            let game_dot = pos2(pill.left() + 9.0, pill.center().y);
+            p.circle_filled(game_dot, 3.0, if game_on { pal.accent } else { pal.text_faint });
+            p.text(pos2(game_dot.x + 8.0, pill.center().y), Align2::LEFT_CENTER, version, vfont, if game_on { pal.text } else { pal.text_faint });
+            left += pill.width() + 10.0;
             let machine_w = if self.machine.is_empty() { 0.0 } else { widgets::text_width(&p, &self.machine, theme::ui(12.0)) };
             // Right: buttons, then the readouts.
             let mut right = full.right() - 28.0;
@@ -359,7 +389,8 @@ impl App {
             x += 10.0;
             // Low-power mode says so (#194): what it reduces, and whether the battery turned it on.
             if let Some(why) = self.low_power() {
-                let chip = widgets::chip(p, pos2(x, r.center().y), "Low power", pal.accent, None);
+                let label = if why == crate::lowpower::Why::GameMode { "Game mode" } else { "Low power" };
+                let chip = widgets::chip(p, pos2(x, r.center().y), label, pal.accent, None);
                 let tip = low_power_tip(why, self.settings.update_speed().interval(), self.recorder.is_recording());
                 let resp = ui.interact(chip, ui.scope_id().with("status-low-power"), Sense::click()).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.clicked() {
