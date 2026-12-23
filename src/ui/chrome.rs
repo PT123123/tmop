@@ -89,13 +89,18 @@ impl App {
             left += 28.0 + 12.0;
             left = widgets::tracked_text(&p, pos2(left, cy), Align2::LEFT_CENTER, "TMOP", theme::semibold(15.0), pal.text, 0.18).right() + 10.0;
             // Which build this is, next to the wordmark: the deployed copies are told apart by it.
-            // The tag is also the game-mode switch (on by default): click it to turn the plain,
-            // slower path for the watching pages on or off.
+            // Next to it: a classic on/off switch for game mode (on by default).
             let version = concat!("v", env!("CARGO_PKG_VERSION"));
             let vfont = theme::mono(10.0);
             let vw = widgets::text_width(&p, version, vfont.clone());
+            p.text(pos2(left, cy + 7.0), Align2::LEFT_CENTER, version, vfont, pal.text_faint);
+
             let game_on = self.settings.general.game_mode;
-            let pill = Rect::from_min_size(pos2(left - 4.0, cy - 3.0), vec2(vw + 28.0, 20.0));
+            let track = Rect::from_min_size(pos2(left + vw + 8.0, cy + 7.0 - 9.0), vec2(34.0, 18.0));
+            let label = if crate::i18n::is_chinese() { "游戏模式" } else { "Game mode" };
+            let lfont = theme::ui(10.0);
+            let label_w = widgets::text_width(&p, label, lfont.clone());
+            let hit = Rect::from_min_max(track.min, pos2(track.right() + 6.0 + label_w, track.bottom()));
             let tip = if crate::i18n::is_chinese() {
                 if game_on {
                     "游戏模式：开（点击关闭）\n概览/诊断/性能/进程走低开销路径：1 秒采样、无 glide/glow/fill、重绘上限 15fps。"
@@ -107,7 +112,7 @@ impl App {
             } else {
                 "Game mode: off (click to turn on). The watching pages stop taking extra CPU from a running game."
             };
-            let resp = ui.interact(pill, ui.scope_id().with("hdr-game-mode"), Sense::click())
+            let resp = ui.interact(hit, ui.scope_id().with("hdr-game-mode"), Sense::click())
                 .on_hover_text(tip)
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if resp.clicked() {
@@ -115,12 +120,13 @@ impl App {
                 self.settings_dirty = true;
                 ctx.request_repaint();
             }
-            p.rect_filled(pill, 10.0, if game_on { pal.selection } else if resp.hovered() { pal.hover } else { pal.control });
-            p.rect_stroke(pill, 10.0, Stroke::new(1.0_f32, if game_on { pal.accent } else { pal.control_stroke }), egui::StrokeKind::Outside);
-            let game_dot = pos2(pill.left() + 9.0, pill.center().y);
-            p.circle_filled(game_dot, 3.0, if game_on { pal.accent } else { pal.text_faint });
-            p.text(pos2(game_dot.x + 8.0, pill.center().y), Align2::LEFT_CENTER, version, vfont, if game_on { pal.text } else { pal.text_faint });
-            left += pill.width() + 10.0;
+            // Classic switch: a rounded track and a knob that sits right when on, left when off.
+            p.rect_filled(track, 9.0, if game_on { pal.accent } else if resp.hovered() { pal.hover } else { pal.control });
+            p.rect_stroke(track, 9.0, Stroke::new(1.0_f32, if game_on { pal.accent } else { pal.control_stroke }), egui::StrokeKind::Outside);
+            let knob = pos2(if game_on { track.right() - 9.0 } else { track.left() + 9.0 }, track.center().y);
+            p.circle_filled(knob, 6.5, Color32::WHITE);
+            p.text(pos2(track.right() + 6.0, track.center().y), Align2::LEFT_CENTER, label, lfont, if game_on { pal.text } else { pal.text_faint });
+            left += vw + 8.0 + track.width() + 6.0 + label_w + 12.0;
             let machine_w = if self.machine.is_empty() { 0.0 } else { widgets::text_width(&p, &self.machine, theme::ui(12.0)) };
             // Right: buttons, then the readouts.
             let mut right = full.right() - 28.0;
