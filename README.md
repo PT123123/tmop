@@ -1,6 +1,5 @@
 # TMOP — Task Manager OverPowered
 
-[![CI](https://github.com/PT123123/tmop/actions/workflows/ci.yml/badge.svg)](https://github.com/PT123123/tmop/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/PT123123/tmop)](https://github.com/PT123123/tmop/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/PT123123/tmop/total)](https://github.com/PT123123/tmop/releases)
 [![License: GPL-3.0](https://img.shields.io/github/license/PT123123/tmop)](LICENSE)
