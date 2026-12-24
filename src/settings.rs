@@ -336,7 +336,9 @@ pub struct Diagnostics {
 
 impl Default for Diagnostics {
     fn default() -> Self {
-        Self { sample_interval_ms: 200, keep_sampling: false, hotkey_enabled: true, hotkey: "Ctrl+Alt+M".into() }
+        // The slow tier: page-ins, DPC, interrupts and frame time have their own 200 ms tier,
+        // so the remaining counters do not need the page to be open to cost 5 Hz.
+        Self { sample_interval_ms: 2000, keep_sampling: false, hotkey_enabled: true, hotkey: "Ctrl+Alt+M".into() }
     }
 }
 
@@ -899,7 +901,7 @@ mod tests {
         let old = parse(r#"{"version":1,"window":{"alwaysOnTop":true}}"#);
         assert!(matches!(old.outcome, LoadOutcome::Loaded) && old.unknown_keys.is_empty());
         let d = &old.settings.diagnostics;
-        assert_eq!((d.sample_interval_ms, d.keep_sampling, d.hotkey_enabled, d.hotkey.as_str()), (200, false, true, "Ctrl+Alt+M"));
+        assert_eq!((d.sample_interval_ms, d.keep_sampling, d.hotkey_enabled, d.hotkey.as_str()), (2000, false, true, "Ctrl+Alt+M"));
         let mut s = Settings::default();
         s.diagnostics.sample_interval_ms = 100;
         s.diagnostics.keep_sampling = true;
